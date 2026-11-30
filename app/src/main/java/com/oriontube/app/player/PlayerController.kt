@@ -36,6 +36,9 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import com.oriontube.app.data.DemoVideos
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.feed.FeedDatabase
+import com.oriontube.app.data.feed.ViewedVideo
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
  */
 @Stable
 class PlayerController(private val scope: CoroutineScope, context: Context) {
+    private val feedDao = FeedDatabase.get(context).feed()
     private val httpFactory = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(30_000)
         .setReadTimeoutMs(60_000)
@@ -163,6 +167,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             try {
                 val stream = NewPipeSource.resolve(item.id)
                 streamOptions = stream
+                val enriched = item.copy(channelUrl = stream.channelUrl?.takeIf { it.isNotBlank() } ?: item.channelUrl,
+                    channel = stream.channelName?.takeIf { it.isNotBlank() } ?: item.channel)
+                current = enriched
+                try { feedDao.markViewed(ViewedVideo.from(enriched)) }
+                catch (e: CancellationException) { throw e }
+                catch (e: Exception) { Log.w("OrionTubeFeed", "No se pudo guardar el historial", e) }
                 // Preferir hasta 720p. No se anuncia como adaptación automática.
                 val candidates = stream.videos.filter { !it.combined }.ifEmpty { stream.videos }
                 val video = candidates.filter { it.height in 1..720 }.maxByOrNull { it.height }

@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.R
 import com.oriontube.app.data.rating.VideoRatingDatabase
+import com.oriontube.app.data.feed.FeedDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.oriontube.app.data.VideoItem
@@ -72,9 +73,20 @@ fun PlayerDetails(
     modifier: Modifier = Modifier,
 ) {
     var titleExpanded by remember(item.id) { mutableStateOf(false) }
-    var subscribed by remember(item.id) { mutableStateOf(false) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val feedDao = remember(context.applicationContext) { FeedDatabase.get(context).feed() }
+    val channelUrl = item.channelUrl.orEmpty()
+    val subscriptionFlow = remember(channelUrl) { feedDao.isSubscribed(channelUrl) }
+    val subscribed by key(channelUrl) { subscriptionFlow.collectAsState(initial = false) }
+    fun toggleSubscription() {
+        if (channelUrl.isBlank()) return
+        scope.launch {
+            try { feedDao.toggleSubscription(channelUrl, item.channel) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(context, "No se pudo guardar la suscripción", Toast.LENGTH_SHORT).show() }
+        }
+    }
     val dao = remember(context.applicationContext) { VideoRatingDatabase.get(context).ratings() }
     val ratingFlow = remember(item.id) { dao.observe(item.id) }
     val rating by key(item.id) { ratingFlow.collectAsState(initial = null) }
@@ -142,11 +154,11 @@ fun PlayerDetails(
                     )
                 }
                 if (subscribed) {
-                    FilledTonalButton(onClick = { subscribed = false }) {
+                    FilledTonalButton(onClick = { toggleSubscription() }, enabled = channelUrl.isNotBlank()) {
                         Text(stringResource(R.string.player_subscribed))
                     }
                 } else {
-                    Button(onClick = { subscribed = true }) {
+                    Button(onClick = { toggleSubscription() }, enabled = channelUrl.isNotBlank()) {
                         Text(stringResource(R.string.player_subscribe))
                     }
                 }

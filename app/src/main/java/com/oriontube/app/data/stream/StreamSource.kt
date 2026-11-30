@@ -2,6 +2,7 @@ package com.oriontube.app.data.stream
 
 import android.util.Log
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.canonicalVideoUrl
 import com.oriontube.app.player.audioTrackKey
 import com.oriontube.app.player.resolveTrackLocale
 import com.oriontube.app.player.trackDisplayName
@@ -29,7 +30,8 @@ data class VideoQuality(val id: String, val stream: Stream, val label: String, v
 data class AudioQuality(val id: String, val stream: Stream, val label: String, val bitrate: Int,
     val languageTag: String?, val trackId: String?, val original: Boolean)
 data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>,
-    val hlsUrl: String?, val dashUrl: String?, val type: StreamType, val duration: Long)
+    val hlsUrl: String?, val dashUrl: String?, val type: StreamType, val duration: Long,
+    val channelUrl: String?, val channelName: String?)
 interface StreamSource {
     suspend fun search(query: String): List<VideoItem>
     suspend fun resolve(url: String): ResolvedStream
@@ -51,13 +53,7 @@ object NewPipeSource : StreamSource {
         updateLocalization()
         val extractor = NewPipe.getService("YouTube").getSearchExtractor(query)
         extractor.fetchPage()
-        extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map {
-            VideoItem(id = it.url, title = it.name, channel = it.uploaderName ?: "",
-                subscribers = "", views = if (it.viewCount >= 0) "${it.viewCount} vistas" else "",
-                published = it.textualUploadDate ?: "", durationMs = it.duration.coerceAtLeast(0) * 1000,
-                colorA = 0xFF1A73E8, colorB = 0xFF0B2A57,
-                thumbnailUrl = it.thumbnails.firstOrNull()?.url)
-        }
+        extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map { it.toVideoItem() }
     }
 
     override suspend fun resolve(url: String): ResolvedStream = withContext(Dispatchers.IO) {
@@ -101,7 +97,8 @@ object NewPipeSource : StreamSource {
         val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
         val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }
         if (videos.isEmpty() && hls == null && dash == null) error("No se encontró un stream compatible para este vídeo")
-        ResolvedStream(videos, audios, hls, dash, info.streamType, info.duration)
+        ResolvedStream(videos, audios, hls, dash, info.streamType, info.duration,
+            info.uploaderUrl, info.uploaderName)
     }
 }
 
@@ -128,3 +125,11 @@ private class ExtractorDownloader : Downloader() {
         }
     }
 }
+
+fun StreamInfoItem.toVideoItem(fallbackChannelUrl: String? = null, fallbackChannelName: String? = null): VideoItem =
+    VideoItem(id = canonicalVideoUrl(url), title = name, channel = uploaderName?.takeIf { it.isNotBlank() } ?: fallbackChannelName.orEmpty(),
+        subscribers = "", views = if (viewCount >= 0) "$viewCount vistas" else "",
+        published = textualUploadDate ?: "", durationMs = duration.coerceAtLeast(0) * 1000,
+        colorA = 0xFF1A73E8, colorB = 0xFF0B2A57,
+        thumbnailUrl = thumbnails.firstOrNull()?.url, channelUrl = uploaderUrl?.takeIf { it.isNotBlank() } ?: fallbackChannelUrl,
+        viewCount = viewCount, publishedAt = uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli() ?: 0)

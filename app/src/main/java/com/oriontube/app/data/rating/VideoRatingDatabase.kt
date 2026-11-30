@@ -12,6 +12,10 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.oriontube.app.data.canonicalVideoUrl
+import com.oriontube.app.data.nextRating
 
 /** One mutually exclusive local vote per video; absence means no vote. */
 @Entity(tableName = "video_ratings")
@@ -19,11 +23,16 @@ data class VideoRating(@PrimaryKey val videoUrl: String, val rating: Int)
 
 @Dao
 abstract class VideoRatingDao {
-    @Query("SELECT rating FROM video_ratings WHERE videoUrl = :url LIMIT 1")
-    abstract fun observe(url: String): Flow<Int?>
+    @Query("SELECT * FROM video_ratings")
+    abstract fun observeAll(): Flow<List<VideoRating>>
 
-    @Query("SELECT rating FROM video_ratings WHERE videoUrl = :url LIMIT 1")
-    protected abstract suspend fun get(url: String): Int?
+    fun observe(url: String): Flow<Int?> = observeAll().map { ratings ->
+        ratings.filter { canonicalVideoUrl(it.videoUrl) == canonicalVideoUrl(url) }
+            .minByOrNull { it.rating }?.rating
+    }.distinctUntilChanged()
+
+    @Query("SELECT * FROM video_ratings")
+    protected abstract suspend fun getAll(): List<VideoRating>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     protected abstract suspend fun insert(rating: VideoRating)
@@ -34,7 +43,12 @@ abstract class VideoRatingDao {
     @Transaction
     open suspend fun toggle(url: String, rating: Int) {
         require(rating == 1 || rating == -1)
-        if (get(url) == rating) delete(url) else insert(VideoRating(url, rating))
+        val canonical = canonicalVideoUrl(url)
+        val aliases = getAll().filter { canonicalVideoUrl(it.videoUrl) == canonical }
+        val previous = aliases.minByOrNull { it.rating }?.rating
+        val next = nextRating(previous, rating)
+        aliases.forEach { delete(it.videoUrl) }
+        if (next != null) insert(VideoRating(canonical, next))
     }
 }
 

@@ -11,6 +11,9 @@ data class VideoItem(
     val colorA: Long,
     val colorB: Long,
     val thumbnailUrl: String? = null,
+    val channelUrl: String? = null,
+    val viewCount: Long = -1,
+    val publishedAt: Long = 0,
 )
 
 /** Datos de ejemplo. Se reemplazan por los resultados reales de NewPipe Extractor. */

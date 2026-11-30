@@ -129,7 +129,7 @@ fun OrionTubeApp() {
                         onVideoClick = player::open,
                     )
                 }
-                composable(Routes.LIBRARY) { LibraryScreen() }
+                composable(Routes.LIBRARY) { LibraryScreen(onVideoClick = player::open) }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(onNavigate = { route -> navController.navigate(route) })
                 }
