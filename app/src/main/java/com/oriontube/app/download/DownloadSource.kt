@@ -21,21 +21,24 @@ suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatch
     val videos = (info.videoStreams + info.videoOnlyStreams).filter {
         it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.format == MediaFormat.MPEG_4
     }
-    val urls = (videos + audios).associate { it.id to it.content }
+    fun audioKey(a: org.schabi.newpipe.extractor.stream.AudioStream): String =
+        "audio:${a.id}:${a.audioTrackId.orEmpty()}:${a.audioLocale?.toLanguageTag().orEmpty()}:${a.averageBitrate}"
+    fun videoKey(v: org.schabi.newpipe.extractor.stream.VideoStream): String = "video:${v.id}"
+    val urls = videos.associate { videoKey(it) to it.content } + audios.associate { audioKey(it) to it.content }
     val bestAudio = audios.maxWithOrNull(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
         languageScore(resolveTrackLocale(it.audioLocale, it.audioTrackId)?.toLanguageTag(), java.util.Locale.getDefault())
     }.thenBy { isOriginalTrack(it.audioTrackType?.name, it.audioTrackName) }.thenBy { it.averageBitrate })
     val choices = mutableListOf<DownloadChoice>()
     for (v in videos) {
         if (!v.isVideoOnly || bestAudio != null) {
-            choices += DownloadChoice(v.id, if (v.isVideoOnly) bestAudio?.id else null,
+            choices += DownloadChoice(videoKey(v), if (v.isVideoOnly) bestAudio?.let(::audioKey) else null,
                 "${v.resolution ?: "Vídeo"} · MP4${if (v.isVideoOnly) " + audio" else " · audio incluido"}", "video")
         }
     }
     audios.forEachIndexed { index, a ->
         val language = a.audioLocale?.getDisplayName(java.util.Locale.getDefault())
             ?: a.audioTrackName ?: "Pista ${index + 1}"
-        choices += DownloadChoice(null, a.id, "$language · M4A · ${a.averageBitrate} kbps", "audio")
+        choices += DownloadChoice(null, audioKey(a), "$language · M4A · ${a.averageBitrate} kbps", "audio")
     }
     DownloadSources(choices.distinctBy { Triple(it.videoId, it.audioId, it.mode) }, urls)
 }
