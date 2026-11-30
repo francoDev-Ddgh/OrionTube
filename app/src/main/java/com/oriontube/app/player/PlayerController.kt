@@ -9,6 +9,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
+import androidx.media3.common.Tracks
+import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -20,6 +22,8 @@ import com.oriontube.app.data.stream.ResolvedStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -45,6 +49,13 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(httpFactory))
         .build()
     private var loadJob: Job? = null
+    private var selectionJob: Job? = null
+    var trackSelectionVersion by mutableLongStateOf(0L)
+        private set
+    var adaptiveMode by mutableStateOf<String?>(null)
+        private set
+    var availableTracks by mutableStateOf(Tracks.EMPTY)
+        private set
     var streamOptions by mutableStateOf<ResolvedStream?>(null)
         private set
     var selectedVideoId by mutableStateOf<String?>(null)
@@ -61,6 +72,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     init {
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { isPlaying = value }
+            override fun onTracksChanged(tracks: Tracks) { availableTracks = tracks }
             override fun onPlayerError(e: PlaybackException) {
                 loading = false
                 error = "Error de reproducción: ${e.localizedMessage ?: "stream no disponible"}"
@@ -104,6 +116,11 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
 
     private fun switchTo(item: VideoItem) {
         loadJob?.cancel()
+        selectionJob?.cancel()
+        adaptiveMode = null
+        availableTracks = Tracks.EMPTY
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
         player.stop()
         player.clearMediaItems()
         current = item
@@ -121,9 +138,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
                 // Preferir hasta 720p. No se anuncia como adaptación automática.
                 val video = stream.videos.filter { it.height in 1..720 }.maxByOrNull { it.height }
                     ?: stream.videos.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
-                selectedVideoId = video?.id
-                selectedAudioId = stream.audios.firstOrNull()?.id
-                applySelection(0L, true)
+                val audio = stream.audios.firstOrNull()
+                if (video != null) {
+                    applySelection(video.id, audio?.id, initial = true)
+                } else {
+                    selectAdaptive(if (stream.hlsUrl != null) "HLS" else "DASH", initial = true)
+                }
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 loading = false
@@ -132,46 +152,87 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         }
     }
 
-    private fun applySelection(position: Long, playWhenReady: Boolean) {
+    private fun applySelection(videoId: String, audioId: String?, initial: Boolean = false) {
         val options = streamOptions ?: return
-        val video = options.videos.firstOrNull { it.id == selectedVideoId }
-        if (video == null) {
-            val hls = options.hlsUrl ?: return
-            val media = MediaItem.Builder().setUri(hls).setMimeType("application/x-mpegURL").build()
-            player.setMediaItem(media)
-        } else if (!video.combined) {
-            val audio = options.audios.firstOrNull { it.id == selectedAudioId } ?: return
-            val factory = ProgressiveMediaSource.Factory(httpFactory)
-            player.setMediaSource(MergingMediaSource(
-                factory.createMediaSource(MediaItem.fromUri(video.url)),
-                factory.createMediaSource(MediaItem.fromUri(audio.url))))
-        } else {
-            player.setMediaItem(MediaItem.fromUri(video.url))
-        }
+        val video = options.videos.firstOrNull { it.id == videoId } ?: return
+        val audio = if (video.combined) null else options.audios.firstOrNull { it.id == audioId } ?: return
+        selectionJob?.cancel()
         loading = true
         error = null
-        player.prepare()
-        player.seekTo(position.coerceAtLeast(0L))
-        player.playWhenReady = playWhenReady
+        selectionJob = scope.launch {
+            try {
+                val source = withContext(Dispatchers.IO) {
+                    val videoSource = createStreamSource(video.stream, options.type, options.duration, httpFactory)
+                    if (audio == null) videoSource else MergingMediaSource(videoSource,
+                        createStreamSource(audio.stream, options.type, options.duration, httpFactory))
+                }
+                val position = if (initial) 0L else player.currentPosition
+                val resume = if (initial) true else player.playWhenReady
+                player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+                adaptiveMode = null
+                selectedVideoId = video.id
+                selectedAudioId = audioId
+                player.setMediaSource(source)
+                player.prepare()
+                if (!initial) player.seekTo(position.coerceAtLeast(0L))
+                player.playWhenReady = resume
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                loading = false
+                error = "No se pudo cambiar la calidad: ${e.localizedMessage ?: "error de extracción"}"
+            }
+        }
     }
 
     fun selectVideo(id: String) {
-        if (id == selectedVideoId || streamOptions?.videos?.none { it.id == id } != false) return
-        val position = player.currentPosition
-        val resume = player.playWhenReady
-        selectedVideoId = id
-        applySelection(position, resume)
+        if (id == selectedVideoId && adaptiveMode == null) return
+        applySelection(id, selectedAudioId ?: streamOptions?.audios?.firstOrNull()?.id)
     }
 
     fun selectAudio(id: String) {
         val options = streamOptions ?: return
-        if (id == selectedAudioId || options.audios.none { it.id == id } ||
+        if (adaptiveMode != null || id == selectedAudioId || options.audios.none { it.id == id } ||
             options.videos.firstOrNull { it.id == selectedVideoId }?.combined != false) return
-        val position = player.currentPosition
-        val resume = player.playWhenReady
-        selectedAudioId = id
-        applySelection(position, resume)
+        selectedVideoId?.let { applySelection(it, id) }
     }
+
+    fun selectAdaptive(mode: String, initial: Boolean = false) {
+        val options = streamOptions ?: return
+        val url = if (mode == "HLS") options.hlsUrl else options.dashUrl
+        if (url == null || (!initial && adaptiveMode == mode)) return
+        selectionJob?.cancel()
+        val position = if (initial) 0L else player.currentPosition
+        val resume = if (initial) true else player.playWhenReady
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+        adaptiveMode = mode
+        selectedVideoId = null
+        availableTracks = Tracks.EMPTY
+        loading = true
+        error = null
+        val mime = if (mode == "HLS") "application/x-mpegURL" else "application/dash+xml"
+        player.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(mime).build())
+        player.prepare()
+        if (!initial && !player.isCurrentMediaItemLive) player.seekTo(position.coerceAtLeast(0L))
+        player.playWhenReady = resume
+    }
+
+    fun selectAdaptiveTrack(group: Tracks.Group, index: Int) {
+        if (adaptiveMode == null || group !in player.currentTracks.groups ||
+            index !in 0 until group.length || !group.isTrackSupported(index)) return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index)).build()
+        trackSelectionVersion++
+    }
+
+    fun resetAdaptiveTrack(type: Int) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(type).build()
+        trackSelectionVersion++
+    }
+
+    fun isAdaptiveAuto(type: Int): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == type }
 
     fun expand() {
         scope.launch { progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
@@ -184,6 +245,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
 
     fun close() {
         loadJob?.cancel()
+        selectionJob?.cancel()
+        adaptiveMode = null
+        availableTracks = Tracks.EMPTY
         player.stop()
         player.clearMediaItems()
         streamOptions = null
@@ -211,7 +275,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     // No hay cola de reproducción todavía.
     fun playNext() = Unit
     fun playPrevious() = seekTo(0)
-    fun release() { loadJob?.cancel(); player.release() }
+    fun release() { loadJob?.cancel(); selectionJob?.cancel(); player.release() }
 
     // ---- Gestos de arrastre vertical (minimizar / expandir) ----
 

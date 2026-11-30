@@ -12,13 +12,16 @@ import org.schabi.newpipe.extractor.downloader.Request
 import org.schabi.newpipe.extractor.downloader.Response
 import org.schabi.newpipe.extractor.exceptions.ReCaptchaException
 import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.Stream
+import org.schabi.newpipe.extractor.stream.StreamType
 import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 /** Las URLs son temporales: resolver de nuevo al abrir cada vídeo. */
-data class VideoQuality(val id: String, val url: String, val label: String, val height: Int, val combined: Boolean)
-data class AudioQuality(val id: String, val url: String, val label: String, val bitrate: Int)
-data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>, val hlsUrl: String?)
+data class VideoQuality(val id: String, val stream: Stream, val label: String, val height: Int, val combined: Boolean)
+data class AudioQuality(val id: String, val stream: Stream, val label: String, val bitrate: Int)
+data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>,
+    val hlsUrl: String?, val dashUrl: String?, val type: StreamType, val duration: Long)
 interface StreamSource {
     suspend fun search(query: String): List<VideoItem>
     suspend fun resolve(url: String): ResolvedStream
@@ -41,9 +44,16 @@ object NewPipeSource : StreamSource {
 
     override suspend fun resolve(url: String): ResolvedStream = withContext(Dispatchers.IO) {
         val info = StreamInfo.getInfo(url)
-        // NewPipe puede devolver manifiestos, contenido no URL o pistas protegidas; no
-        // se presentan como archivos progresivos si no se pueden reproducir así.
-        val audios = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+        // En YouTube, DASH sin isUrl puede representar OTF o un directo finalizado,
+        // no un archivo progresivo. Su manifiesto se crea solo al seleccionar la pista.
+        fun canPlay(stream: Stream): Boolean = when (stream.deliveryMethod) {
+            DeliveryMethod.PROGRESSIVE_HTTP -> stream.isUrl
+            DeliveryMethod.DASH -> stream.isUrl ||
+                (stream.itagItem != null && (info.streamType == StreamType.VIDEO_STREAM || info.streamType == StreamType.POST_LIVE_STREAM))
+            DeliveryMethod.HLS -> stream.isUrl
+            else -> false
+        }
+        val audios = info.audioStreams.filter(::canPlay)
             .map { audio ->
                 val bitrate = audio.averageBitrate
                 val details = listOfNotNull(
@@ -52,22 +62,23 @@ object NewPipeSource : StreamSource {
                     audio.codec?.takeIf { it.isNotBlank() },
                     audio.audioTrackName?.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
-                AudioQuality(audio.id, audio.content, details.ifBlank { "Audio ${audio.id}" }, bitrate)
+                AudioQuality("${audio.id}:${audio.audioTrackId ?: ""}:${audio.deliveryMethod}", audio, details.ifBlank { "Audio ${audio.id}" }, bitrate)
             }.distinctBy { it.id }.sortedByDescending { it.bitrate }
         val separate = if (audios.isNotEmpty()) info.videoOnlyStreams else emptyList()
         val videos = (separate + info.videoStreams)
-            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .filter(::canPlay)
             .map { video ->
                 val details = listOfNotNull(video.resolution?.takeIf { it.isNotBlank() },
                     video.format?.name, video.codec?.takeIf { it.isNotBlank() },
                     if (video.fps > 30) "${video.fps} fps" else null,
                     if (!video.isVideoOnly) "audio incluido" else null).joinToString(" · ")
-                VideoQuality(video.id, video.content, details.ifBlank { "Vídeo ${video.id}" },
+                VideoQuality("${video.id}:${video.deliveryMethod}", video, details.ifBlank { "Vídeo ${video.id}" },
                     video.height, !video.isVideoOnly)
             }.distinctBy { it.id }.sortedByDescending { it.height }
         val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
-        if (videos.isEmpty() && hls == null) error("No se encontró un stream compatible para este vídeo")
-        ResolvedStream(videos, audios, hls)
+        val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }
+        if (videos.isEmpty() && hls == null && dash == null) error("No se encontró un stream compatible para este vídeo")
+        ResolvedStream(videos, audios, hls, dash, info.streamType, info.duration)
     }
 }
 

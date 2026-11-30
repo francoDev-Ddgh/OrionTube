@@ -63,6 +63,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import androidx.media3.common.C
+import androidx.media3.common.Tracks
 import com.oriontube.app.R
 import com.oriontube.app.data.VideoItem
 import com.oriontube.app.player.PlayerController
@@ -366,28 +368,53 @@ private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit) {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                 if (options == null) {
                     Text(if (controller.error != null) "No se pudieron cargar las calidades." else "Cargando calidades…")
-                } else if (options.videos.isEmpty()) {
-                    Text("Este stream usa HLS con calidad automática; no hay selección manual disponible.")
                 } else {
-                    Text("Vídeo", style = MaterialTheme.typography.titleSmall)
-                    options.videos.forEach { video ->
-                        QualityOption(video.label, video.id == controller.selectedVideoId) {
-                            controller.selectVideo(video.id)
-                            onDismiss()
+                    Text("Fuente de reproducción", style = MaterialTheme.typography.titleSmall)
+                    if (options.hlsUrl != null) {
+                        QualityOption("HLS adaptable", controller.adaptiveMode == "HLS") {
+                            controller.selectAdaptive("HLS"); onDismiss()
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Text("Audio", style = MaterialTheme.typography.titleSmall)
-                    if (selectedVideo?.combined == true) {
-                        Text("El audio viene incluido en este vídeo; elige una pista de vídeo separada para cambiarlo.",
-                            style = MaterialTheme.typography.bodySmall)
-                    } else if (options.audios.isEmpty()) {
-                        Text("No hay pistas de audio disponibles.", style = MaterialTheme.typography.bodySmall)
-                    } else {
-                        options.audios.forEach { audio ->
-                            QualityOption(audio.label, audio.id == controller.selectedAudioId) {
-                                controller.selectAudio(audio.id)
+                    if (options.dashUrl != null) {
+                        QualityOption("DASH adaptable", controller.adaptiveMode == "DASH") {
+                            controller.selectAdaptive("DASH"); onDismiss()
+                        }
+                    }
+                    if (controller.adaptiveMode != null) {
+                        // Read selection version so returning to auto updates the dialog even
+                        // when the selected track itself has not changed yet.
+                        val selectionVersion = controller.trackSelectionVersion
+                        val tracks = controller.availableTracks
+                        Spacer(Modifier.height(8.dp))
+                        AdaptiveQualitySection("Vídeo", C.TRACK_TYPE_VIDEO, tracks,
+                            controller.isAdaptiveAuto(C.TRACK_TYPE_VIDEO), selectionVersion, controller, onDismiss)
+                        Spacer(Modifier.height(12.dp))
+                        AdaptiveQualitySection("Audio", C.TRACK_TYPE_AUDIO, tracks,
+                            controller.isAdaptiveAuto(C.TRACK_TYPE_AUDIO), selectionVersion, controller, onDismiss)
+                    }
+                    if (options.videos.isNotEmpty()) {
+                        Spacer(Modifier.height(12.dp))
+                        Text("Vídeo · calidad fija", style = MaterialTheme.typography.titleSmall)
+                        options.videos.forEach { video ->
+                            QualityOption(video.label, controller.adaptiveMode == null && video.id == controller.selectedVideoId) {
+                                controller.selectVideo(video.id)
                                 onDismiss()
+                            }
+                        }
+                        if (controller.adaptiveMode == null) {
+                            Spacer(Modifier.height(12.dp))
+                            Text("Audio", style = MaterialTheme.typography.titleSmall)
+                            if (selectedVideo?.combined == true) {
+                                Text("El audio viene incluido en este vídeo; elige una pista de vídeo separada para cambiarlo.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            } else if (options.audios.isEmpty()) {
+                                Text("No hay pistas de audio disponibles.", style = MaterialTheme.typography.bodySmall)
+                            } else {
+                                options.audios.forEach { audio ->
+                                    QualityOption(audio.label, audio.id == controller.selectedAudioId) {
+                                        controller.selectAudio(audio.id); onDismiss()
+                                    }
+                                }
                             }
                         }
                     }
@@ -406,5 +433,35 @@ private fun QualityOption(label: String, selected: Boolean, onClick: () -> Unit)
         verticalAlignment = Alignment.CenterVertically) {
         RadioButton(selected = selected, onClick = null)
         Text(label, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
+    }
+}
+
+@Composable
+private fun AdaptiveQualitySection(title: String, type: Int, tracks: Tracks, auto: Boolean,
+                                   @Suppress("UNUSED_PARAMETER") version: Long,
+                                   controller: PlayerController, onDismiss: () -> Unit) {
+    val groups = tracks.groups.filter { it.type == type }
+    Text(title, style = MaterialTheme.typography.titleSmall)
+    if (groups.isEmpty()) {
+        Text("Pistas aún no disponibles.", style = MaterialTheme.typography.bodySmall)
+        return
+    }
+    QualityOption("Automático", auto) { controller.resetAdaptiveTrack(type); onDismiss() }
+    groups.forEach { group ->
+        for (i in 0 until group.length) {
+            if (!group.isTrackSupported(i)) continue
+            val format = group.getTrackFormat(i)
+            val parts = mutableListOf<String>()
+            if (format.height > 0) parts.add("${format.height}p")
+            if (format.frameRate > 30) parts.add("${format.frameRate.toInt()} fps")
+            if (format.bitrate > 0) parts.add("${format.bitrate / 1000} kbps")
+            format.language?.takeIf { it.isNotBlank() && it != "und" }?.let(parts::add)
+            format.label?.takeIf { it.isNotBlank() }?.let(parts::add)
+            format.codecs?.takeIf { it.isNotBlank() }?.let(parts::add)
+            val label = parts.joinToString(" · ").ifBlank { "Pista ${i + 1}" }
+            QualityOption(label, !auto && group.isTrackSelected(i)) {
+                controller.selectAdaptiveTrack(group, i); onDismiss()
+            }
+        }
     }
 }
