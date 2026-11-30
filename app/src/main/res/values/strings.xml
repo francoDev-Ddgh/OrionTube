@@ -43,6 +43,9 @@
     <string name="player_like">Me gusta</string>
     <string name="player_dislike">No me gusta</string>
     <string name="player_share">Compartir</string>
+    <string name="player_local_rating">Tu valoración se guarda solo en este dispositivo.</string>
+    <string name="player_rating_error">No se pudo guardar la valoración.</string>
+    <string name="player_share_error">No se pudo compartir este vídeo.</string>
     <string name="player_download">Descargar</string>
     <string name="player_save">Guardar</string>
     <string name="player_comments">Comentarios</string>

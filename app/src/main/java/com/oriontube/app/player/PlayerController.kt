@@ -11,6 +11,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -36,7 +37,12 @@ import kotlinx.coroutines.launch
  */
 @Stable
 class PlayerController(private val scope: CoroutineScope, context: Context) {
-    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build()
+    private val httpFactory = DefaultHttpDataSource.Factory()
+        .setConnectTimeoutMs(30_000)
+        .setReadTimeoutMs(60_000)
+    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
+        .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(httpFactory))
+        .build()
     private var loadJob: Job? = null
     var error by mutableStateOf<String?>(null)
         private set
@@ -102,7 +108,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             try {
                 val stream = NewPipeSource.resolve(item.id)
                 if (stream.audioUrl != null) {
-                    val factory = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+                    val factory = ProgressiveMediaSource.Factory(httpFactory)
                     player.setMediaSource(MergingMediaSource(
                         factory.createMediaSource(MediaItem.fromUri(stream.videoUrl)),
                         factory.createMediaSource(MediaItem.fromUri(stream.audioUrl))))

@@ -1,5 +1,8 @@
 package com.oriontube.app.ui.player
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -19,9 +22,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Share
@@ -33,6 +39,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,11 +51,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.R
-import com.oriontube.app.data.DemoVideos
+import com.oriontube.app.data.rating.VideoRatingDatabase
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import com.oriontube.app.data.VideoItem
 import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.components.ChannelAvatar
@@ -60,6 +73,18 @@ fun PlayerDetails(
 ) {
     var titleExpanded by remember(item.id) { mutableStateOf(false) }
     var subscribed by remember(item.id) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val dao = remember(context.applicationContext) { VideoRatingDatabase.get(context).ratings() }
+    val ratingFlow = remember(item.id) { dao.observe(item.id) }
+    val rating by key(item.id) { ratingFlow.collectAsState(initial = null) }
+    fun vote(value: Int) {
+        scope.launch {
+            try { dao.toggle(item.id, value) }
+            catch (e: CancellationException) { throw e }
+            catch (e: Exception) { Toast.makeText(context, R.string.player_rating_error, Toast.LENGTH_SHORT).show() }
+        }
+    }
     val related = emptyList<VideoItem>() // Recomendaciones reales pendientes.
 
     LazyColumn(
@@ -145,13 +170,13 @@ fun PlayerDetails(
                 ) {
                     Row(
                         Modifier
-                            .clickable { }
+                            .selectable(selected = rating == 1, role = Role.Button, onClick = { vote(1) })
                             .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(Icons.Outlined.ThumbUp, contentDescription = stringResource(R.string.player_like), modifier = Modifier.size(20.dp))
+                        Icon(if (rating == 1) Icons.Filled.ThumbUp else Icons.Outlined.ThumbUp, contentDescription = null, tint = if (rating == 1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("12 K", style = MaterialTheme.typography.labelLarge)
+                        Text(stringResource(R.string.player_like), style = MaterialTheme.typography.labelLarge)
                     }
                     Box(
                         Modifier
@@ -160,18 +185,34 @@ fun PlayerDetails(
                             .background(MaterialTheme.colorScheme.outlineVariant),
                     )
                     Icon(
-                        Icons.Outlined.ThumbDown,
+                        if (rating == -1) Icons.Filled.ThumbDown else Icons.Outlined.ThumbDown,
                         contentDescription = stringResource(R.string.player_dislike),
+                        tint = if (rating == -1) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .clickable { }
+                            .selectable(selected = rating == -1, role = Role.Button, onClick = { vote(-1) })
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                             .size(20.dp),
                     )
                 }
-                ActionPill(Icons.Outlined.Share, stringResource(R.string.player_share))
+                ActionPill(Icons.Outlined.Share, stringResource(R.string.player_share)) {
+                    try {
+                        val intent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, item.id)
+                        }
+                        context.startActivity(Intent.createChooser(intent, context.getString(R.string.player_share)))
+                    } catch (e: ActivityNotFoundException) {
+                        Toast.makeText(context, R.string.player_share_error, Toast.LENGTH_SHORT).show()
+                    }
+                }
                 ActionPill(Icons.Outlined.Download, stringResource(R.string.player_download))
                 ActionPill(Icons.Outlined.BookmarkBorder, stringResource(R.string.player_save))
             }
+        }
+
+        item {
+            Text(stringResource(R.string.player_local_rating), style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         }
 
         // Comentarios (próximamente)
