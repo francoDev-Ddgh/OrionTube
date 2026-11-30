@@ -64,7 +64,7 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
     if (browse) FolderPicker(folder, onDismiss = { browse = false }, onChoose = {
         folder = it; prefs.edit().putString("folder", it).apply(); browse = false
     })
-    AlertDialog(onDismissRequest = dismiss, title = { Text("Descargar") }, text = {
+    else AlertDialog(onDismissRequest = dismiss, title = { Text("Descargar") }, text = {
         Column(Modifier.heightIn(max = 470.dp).verticalScroll(rememberScrollState())) {
             Text(item.title, style = MaterialTheme.typography.bodyMedium)
             Spacer(Modifier.height(8.dp))
