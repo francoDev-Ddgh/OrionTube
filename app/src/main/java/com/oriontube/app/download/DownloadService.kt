@@ -153,6 +153,17 @@ class DownloadService : Service() {
         try {
             activeCall.execute().use { response ->
                 ensureActiveTask(task.id)
+                if (response.code == 416 && offset > 0) {
+                    val totalFromServer = Regex("bytes \\*/(\\d+)", RegexOption.IGNORE_CASE)
+                        .matchEntire(response.header("Content-Range").orEmpty())?.groupValues?.get(1)?.toLongOrNull()
+                    val serverValidator = response.header("ETag")?.takeUnless { it.startsWith("W/") } ?: response.header("Last-Modified")
+                    if (totalFromServer == offset && validator != null && serverValidator == validator) {
+                        marker.writeText("ok")
+                        return
+                    }
+                    file.delete()
+                    throw IOException("No se pudo validar el archivo parcial; reintentando")
+                }
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                 if (offset > 0) {
                     val range = response.header("Content-Range")
@@ -162,7 +173,12 @@ class DownloadService : Service() {
                     }
                 }
                 val etag = response.header("ETag")?.takeUnless { it.startsWith("W/") }
-                validator = etag ?: response.header("Last-Modified")
+                val newValidator = etag ?: response.header("Last-Modified")
+                if (offset > 0 && newValidator != null && validator != newValidator) {
+                    file.delete()
+                    throw IOException("El contenido cambió; reintentando desde cero")
+                }
+                validator = newValidator
                 if (audio) dao.audioValidator(task.id, validator) else dao.videoValidator(task.id, validator)
                 val body = response.body ?: throw IOException("Respuesta vacía")
                 val total = body.contentLength().takeIf { it >= 0 }?.plus(offset) ?: 0L

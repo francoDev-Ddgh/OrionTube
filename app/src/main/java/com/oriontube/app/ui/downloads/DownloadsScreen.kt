@@ -23,8 +23,7 @@ fun DownloadsScreen() {
     fun action(id: String, state: String) {
         scope.launch {
             try {
-                dao.state(id, state)
-                DownloadService.wake(context, id)
+                if (dao.userState(id, state) > 0) DownloadService.wake(context, id)
             } catch (e: Exception) { actionError = e.localizedMessage ?: "No se pudo actualizar la descarga." }
         }
     }
