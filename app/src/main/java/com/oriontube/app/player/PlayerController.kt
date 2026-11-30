@@ -35,6 +35,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.AndroidUiDispatcher
 import androidx.compose.runtime.setValue
 import com.oriontube.app.data.DemoVideos
 import com.oriontube.app.data.VideoItem
@@ -153,7 +154,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     }
 
     fun open(item: VideoItem) {
-        scope.launch {
+        scope.launch(AndroidUiDispatcher.Main) {
             if (current == null) progress.snapTo(0f)
             switchTo(item)
             progress.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
@@ -475,12 +476,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     }
 
     fun expand() {
-        scope.launch { progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
+        scope.launch(AndroidUiDispatcher.Main) { progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
     }
 
     fun minimize() {
         isFullscreen = false
-        scope.launch { progress.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
+        scope.launch(AndroidUiDispatcher.Main) { progress.animateTo(0f, tween(280, easing = FastOutSlowInEasing)) }
     }
 
     fun close() {
@@ -524,7 +525,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     // ---- Gestos de arrastre vertical (minimizar / expandir) ----
 
     fun dragBy(deltaFraction: Float) {
-        scope.launch {
+        scope.launch(AndroidUiDispatcher.Main) {
             progress.snapTo((progress.value + deltaFraction).coerceIn(0f, 1f))
         }
     }
@@ -549,7 +550,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             progress.value < 0.5f -> 0f
             else -> 1f
         }
-        scope.launch { progress.animateTo(target, tween(250, easing = FastOutSlowInEasing)) }
+        scope.launch(AndroidUiDispatcher.Main) { progress.animateTo(target, tween(250, easing = FastOutSlowInEasing)) }
     }
 
     private companion object {
