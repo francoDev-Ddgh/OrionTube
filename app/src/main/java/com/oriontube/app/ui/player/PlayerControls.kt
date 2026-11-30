@@ -528,11 +528,11 @@ private fun SpeedDialog(controller: PlayerController, onDismiss: () -> Unit, onB
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Velocidad de reproducción") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             Text(if (speed == 1f) "Normal" else "${"%.2f".format(speed)}×")
-            Slider(value = speed, onValueChange = { speed = it; controller.setSpeed(it) },
+            Slider(value = speed, onValueChange = { speed = it; controller.updateSpeed(it) },
                 valueRange = 0.25f..2f, steps = 34)
             presets.forEach { value ->
                 QualityOption(if (value == 1f) "Normal" else "${value}×", kotlin.math.abs(speed - value) < 0.001f) {
-                    controller.setSpeed(value); onDismiss()
+                    controller.updateSpeed(value); onDismiss()
                 }
             }
         } }, confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } })
