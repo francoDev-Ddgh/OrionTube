@@ -41,12 +41,18 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
     var choices by remember(item.id) { mutableStateOf<List<DownloadChoice>>(emptyList()) }
     var selected by remember(item.id) { mutableStateOf<DownloadChoice?>(null) }
     var mode by remember { mutableStateOf("video") }
+    var selectedAudio by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var permission by remember { mutableStateOf(allowed(context)) }
     val scope = rememberCoroutineScope()
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { permission = allowed(context) }
     val legacyLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permission = it }
+    val notificationLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)
+            notificationLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+    }
     LaunchedEffect(item.id) {
         try { choices = downloadSources(item.id).choices }
         catch (e: CancellationException) { throw e }
@@ -54,6 +60,7 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
         finally { loading = false }
     }
     LaunchedEffect(choices, mode) { selected = choices.firstOrNull { it.mode == mode } }
+    LaunchedEffect(selected) { selectedAudio = selected?.audioId }
     if (browse) FolderPicker(folder, onDismiss = { browse = false }, onChoose = {
         folder = it; prefs.edit().putString("folder", it).apply(); browse = false
     })
@@ -71,6 +78,12 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
             val filtered = choices.filter { it.mode == mode }
             if (!loading && error == null && filtered.isEmpty()) Text("No hay pistas MP4/M4A progresivas compatibles para este contenido.")
             filtered.forEach { choice -> MenuChoice(choice.label, selected == choice) { selected = choice } }
+            if (mode == "video" && selected?.audioId != null) {
+                Text("Pista de audio", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))
+                choices.filter { it.mode == "audio" }.forEach { audio ->
+                    MenuChoice(audio.label, selectedAudio == audio.audioId) { selectedAudio = audio.audioId }
+                }
+            }
             Spacer(Modifier.height(8.dp))
             Text("Carpeta: $folder", style = MaterialTheme.typography.bodySmall)
             TextButton(onClick = { if (permission) browse = true else error = "Concede acceso a los archivos para elegir una carpeta." }) { Text("Elegir carpeta") }
@@ -94,7 +107,7 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
                     if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("No se pudo crear la carpeta")
                     if (!directory.isDirectory || !directory.canWrite()) throw IllegalStateException("No se puede escribir en esta carpeta")
                     val task = DownloadTask(UUID.randomUUID().toString(), item.id, item.title, folder, choice.mode,
-                        choice.videoId, choice.audioId, choice.label)
+                        choice.videoId, if (choice.mode == "video" && choice.audioId != null) (selectedAudio ?: choice.audioId) else choice.audioId, choice.label)
                     DownloadDatabase.get(context).tasks().insert(task)
                     DownloadService.wake(context)
                     dismiss()

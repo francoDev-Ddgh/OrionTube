@@ -1,6 +1,9 @@
 package com.oriontube.app.download
 
 import com.oriontube.app.data.stream.NewPipeSource
+import com.oriontube.app.player.languageScore
+import com.oriontube.app.player.resolveTrackLocale
+import com.oriontube.app.player.isOriginalTrack
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.schabi.newpipe.extractor.MediaFormat
@@ -19,7 +22,9 @@ suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatch
         it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.format == MediaFormat.MPEG_4
     }
     val urls = (videos + audios).associate { it.id to it.content }
-    val bestAudio = audios.maxByOrNull { it.averageBitrate }
+    val bestAudio = audios.maxWithOrNull(compareBy<org.schabi.newpipe.extractor.stream.AudioStream> {
+        languageScore(resolveTrackLocale(it.audioLocale, it.audioTrackId)?.toLanguageTag(), java.util.Locale.getDefault())
+    }.thenBy { isOriginalTrack(it.audioTrackType?.name, it.audioTrackName) }.thenBy { it.averageBitrate })
     val choices = mutableListOf<DownloadChoice>()
     for (v in videos) {
         if (!v.isVideoOnly || bestAudio != null) {

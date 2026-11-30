@@ -69,7 +69,7 @@ class DownloadService : Service() {
             }
             activeId = task.id
             try {
-                dao.state(task.id, "running")
+                if (dao.claim(task.id) == 0) continue
                 getSystemService(NotificationManager::class.java).notify(2101, notification(task.title))
                 withContext(Dispatchers.IO) { runTask(task) }
             } catch (_: TaskStopped) { /* el usuario pausó o canceló */ }
@@ -129,7 +129,10 @@ class DownloadService : Service() {
             } }
             ensureActiveTask(task.id)
             if (!temp.renameTo(target)) throw IOException("No se pudo crear el archivo final")
-            dao.complete(task.id, target.absolutePath)
+            if (dao.complete(task.id, target.absolutePath) == 0) {
+                target.delete()
+                throw TaskStopped()
+            }
             MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), null, null)
             dir.deleteRecursively()
         } catch (e: Exception) { temp.delete(); throw e }
@@ -153,7 +156,7 @@ class DownloadService : Service() {
                 if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
                 if (offset > 0) {
                     val range = response.header("Content-Range")
-                    if (response.code != 206 || range?.startsWith("bytes $offset-") != true) {
+                    if (!rangeMatches(offset, response.code, range)) {
                         file.delete(); offset = 0
                         if (response.code == 206) throw IOException("Rango incompatible; reintentando desde cero")
                     }
@@ -176,7 +179,14 @@ class DownloadService : Service() {
                             out.write(buf, 0, n)
                             offset += n
                             if (offset - checkpoint >= 1024 * 1024) {
-                                dao.progress(task.id, offset, total); checkpoint = offset
+                                dao.progress(task.id, offset, total)
+                                val progress = if (total > 0) ((offset * 100 / total).coerceIn(0, 100)).toInt() else 0
+                                getSystemService(NotificationManager::class.java).notify(2101,
+                                    NotificationCompat.Builder(this@DownloadService, CHANNEL)
+                                        .setSmallIcon(android.R.drawable.stat_sys_download)
+                                        .setContentTitle(task.title).setContentText(if (audio) "Descargando audio" else "Descargando vídeo")
+                                        .setProgress(100, progress, total <= 0).setOngoing(true).setOnlyAlertOnce(true).build())
+                                checkpoint = offset
                             }
                         }
                         out.fd.sync()

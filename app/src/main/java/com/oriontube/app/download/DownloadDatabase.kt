@@ -30,11 +30,12 @@ interface DownloadDao {
     @Query("SELECT * FROM downloads WHERE id=:id") suspend fun get(id: String): DownloadTask?
     @Query("SELECT * FROM downloads WHERE state IN ('queued','running','waiting','cancelled') ORDER BY createdAt LIMIT 1") suspend fun next(): DownloadTask?
     @Insert(onConflict = OnConflictStrategy.ABORT) suspend fun insert(task: DownloadTask)
+    @Query("UPDATE downloads SET state='running', message=NULL WHERE id=:id AND state IN ('queued','running','waiting')") suspend fun claim(id: String): Int
     @Query("UPDATE downloads SET state=:state, message=:message WHERE id=:id") suspend fun state(id: String, state: String, message: String? = null)
     @Query("UPDATE downloads SET doneBytes=:done, totalBytes=:total WHERE id=:id") suspend fun progress(id: String, done: Long, total: Long)
     @Query("UPDATE downloads SET videoValidator=:value WHERE id=:id") suspend fun videoValidator(id: String, value: String?)
     @Query("UPDATE downloads SET audioValidator=:value WHERE id=:id") suspend fun audioValidator(id: String, value: String?)
-    @Query("UPDATE downloads SET state='done', outputPath=:path, message=NULL WHERE id=:id") suspend fun complete(id: String, path: String)
+    @Query("UPDATE downloads SET state='done', outputPath=:path, message=NULL WHERE id=:id AND state='running'") suspend fun complete(id: String, path: String): Int
     @Query("DELETE FROM downloads WHERE id=:id") suspend fun delete(id: String)
 }
 

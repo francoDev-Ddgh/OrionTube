@@ -48,7 +48,7 @@ fun DownloadsScreen() {
                     Text(state, style = MaterialTheme.typography.labelMedium)
                     if (task.totalBytes > 0) {
                         LinearProgressIndicator(progress = { (task.doneBytes.toFloat() / task.totalBytes).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                        Text("${task.doneBytes / 1024 / 1024} / ${task.totalBytes / 1024 / 1024} MiB", style = MaterialTheme.typography.bodySmall)
+                        Text("Pista actual: ${task.doneBytes / 1024 / 1024} / ${task.totalBytes / 1024 / 1024} MiB", style = MaterialTheme.typography.bodySmall)
                     }
                     task.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     task.outputPath?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
