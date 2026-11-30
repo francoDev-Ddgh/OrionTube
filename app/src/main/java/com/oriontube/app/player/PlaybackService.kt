@@ -1,6 +1,8 @@
 package com.oriontube.app.player
 
 import android.content.Intent
+import android.app.PendingIntent
+import com.oriontube.app.MainActivity
 import android.os.Binder
 import android.os.IBinder
 import androidx.media3.session.MediaSession
@@ -27,7 +29,10 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
         controller = PlayerController(scope, this)
-        session = MediaSession.Builder(this, controller.player).build().also { addSession(it) }
+        val openApp = PendingIntent.getActivity(this, 0,
+            Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        session = MediaSession.Builder(this, controller.player).setSessionActivity(openApp).build().also { addSession(it) }
     }
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         if (controllerInfo.packageName == packageName || controllerInfo.isTrusted) session else null

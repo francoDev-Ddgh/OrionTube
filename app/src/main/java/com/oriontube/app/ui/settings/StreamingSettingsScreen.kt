@@ -1,6 +1,9 @@
 package com.oriontube.app.ui.settings
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -48,7 +51,7 @@ fun StreamingSettingsScreen(onBack: () -> Unit) {
     val selected = dialog
     if (selected != null) AlertDialog(onDismissRequest = { dialog = null },
         title = { Text(if (selected) "Calidad en PiP" else "Calidad en la aplicación") },
-        text = { Column {
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             StreamingPreferences.qualities.forEach { height ->
                 ListItem(headlineContent = { Text("${height}p") },
                     leadingContent = { RadioButton(selected = height == (if (selected) pip else normal), onClick = null) },
