@@ -14,5 +14,6 @@ object Routes {
     const val SETTINGS_DOWNLOAD = "settings/download"
     const val SETTINGS_CACHE = "settings/cache"
     const val SETTINGS_MODES = "settings/modes"
+    const val SETTINGS_PERSONALIZATION = "settings/personalization"
     const val SETTINGS_REPORT = "settings/report"
 }

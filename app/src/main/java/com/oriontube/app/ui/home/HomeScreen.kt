@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
@@ -21,11 +23,16 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.R
-import com.oriontube.app.ui.components.ComingSoonContent
+import com.oriontube.app.data.DemoVideos
+import com.oriontube.app.data.VideoItem
+import com.oriontube.app.ui.components.VideoCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(onSearchClick: () -> Unit) {
+fun HomeScreen(
+    onSearchClick: () -> Unit,
+    onVideoClick: (VideoItem) -> Unit,
+) {
     Scaffold(
         topBar = {
             TopAppBar(
@@ -54,6 +61,10 @@ fun HomeScreen(onSearchClick: () -> Unit) {
             )
         },
     ) { padding ->
-        ComingSoonContent(Modifier.padding(padding))
+        LazyColumn(modifier = Modifier.padding(padding)) {
+            items(DemoVideos.all, key = { it.id }) { video ->
+                VideoCard(item = video, onClick = { onVideoClick(video) })
+            }
+        }
     }
 }

@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.PlayCircle
 import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tune
@@ -37,6 +38,7 @@ private val entries = listOf(
     SettingsEntry(Routes.SETTINGS_DOWNLOAD, R.string.settings_download, Icons.Outlined.Download),
     SettingsEntry(Routes.SETTINGS_CACHE, R.string.settings_cache, Icons.Outlined.Storage),
     SettingsEntry(Routes.SETTINGS_MODES, R.string.settings_modes, Icons.Outlined.Tune),
+    SettingsEntry(Routes.SETTINGS_PERSONALIZATION, R.string.settings_personalization, Icons.Outlined.Palette),
     SettingsEntry(Routes.SETTINGS_REPORT, R.string.settings_report, Icons.Outlined.BugReport),
 )
 

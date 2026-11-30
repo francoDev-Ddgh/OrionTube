@@ -35,6 +35,10 @@ fun ModesSettingsScreen(onBack: () -> Unit) =
     SettingsSubScreen(R.string.settings_modes, onBack)
 
 @Composable
+fun PersonalizationSettingsScreen(onBack: () -> Unit) =
+    SettingsSubScreen(R.string.settings_personalization, onBack)
+
+@Composable
 fun ReportSettingsScreen(onBack: () -> Unit) =
     SettingsSubScreen(R.string.settings_report, onBack)
 

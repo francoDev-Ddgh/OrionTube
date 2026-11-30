@@ -1,0 +1,342 @@
+package com.oriontube.app.ui.player
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.oriontube.app.R
+import com.oriontube.app.data.VideoItem
+import com.oriontube.app.player.PlayerController
+import com.oriontube.app.ui.components.formatTime
+import kotlinx.coroutines.delay
+
+private const val SKIP_MS = 10_000L
+
+@Composable
+fun PlayerControls(
+    item: VideoItem,
+    controller: PlayerController,
+    modifier: Modifier = Modifier,
+) {
+    var visible by remember { mutableStateOf(true) }
+    var interactions by remember { mutableIntStateOf(0) }
+    var skip by remember { mutableIntStateOf(0) }
+    var skipTick by remember { mutableIntStateOf(0) }
+
+    val playing = controller.isPlaying
+    val ended = controller.positionMs >= item.durationMs
+    val fraction = if (item.durationMs > 0) {
+        (controller.positionMs.toFloat() / item.durationMs).coerceIn(0f, 1f)
+    } else 0f
+
+    // Oculta los controles a los 3 s mientras se reproduce.
+    LaunchedEffect(visible, playing, interactions) {
+        if (visible && playing) {
+            delay(3_000)
+            visible = false
+        }
+    }
+    LaunchedEffect(skipTick) {
+        if (skipTick > 0) {
+            delay(600)
+            skip = 0
+        }
+    }
+
+    Box(
+        modifier.pointerInput(Unit) {
+            detectTapGestures(
+                onTap = { visible = !visible },
+                // Doble toque a los lados: ±10 s, como YouTube.
+                onDoubleTap = { offset ->
+                    val forward = offset.x > size.width / 2f
+                    controller.seekBy(if (forward) SKIP_MS else -SKIP_MS)
+                    skip = if (forward) 10 else -10
+                    skipTick++
+                },
+            )
+        },
+    ) {
+        AnimatedVisibility(
+            visible = visible,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f)),
+                ) {
+                    // Arriba: minimizar | subtítulos y más opciones
+                    Row(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(onClick = { controller.minimize() }) {
+                            Icon(
+                                Icons.Filled.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.player_minimize),
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                        Row {
+                            IconButton(onClick = { interactions++ }) {
+                                Icon(
+                                    Icons.Filled.ClosedCaption,
+                                    contentDescription = stringResource(R.string.player_captions),
+                                )
+                            }
+                            IconButton(onClick = { interactions++ }) {
+                                Icon(
+                                    Icons.Filled.MoreVert,
+                                    contentDescription = stringResource(R.string.player_more),
+                                )
+                            }
+                        }
+                    }
+
+                    // Centro: anterior | reproducir/pausar | siguiente
+                    Row(
+                        Modifier.align(Alignment.Center),
+                        horizontalArrangement = Arrangement.spacedBy(28.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { controller.playPrevious(); interactions++ },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipPrevious,
+                                contentDescription = stringResource(R.string.player_previous),
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { controller.togglePlay(); interactions++ },
+                            modifier = Modifier.size(64.dp),
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    ended -> Icons.Filled.Replay
+                                    playing -> Icons.Filled.Pause
+                                    else -> Icons.Filled.PlayArrow
+                                },
+                                contentDescription = stringResource(
+                                    if (playing) R.string.player_pause else R.string.player_play,
+                                ),
+                                modifier = Modifier.size(44.dp),
+                            )
+                        }
+                        IconButton(
+                            onClick = { controller.playNext(); interactions++ },
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipNext,
+                                contentDescription = stringResource(R.string.player_next),
+                                modifier = Modifier.size(32.dp),
+                            )
+                        }
+                    }
+
+                    // Abajo: tiempo | pantalla completa, y barra de progreso
+                    Column(
+                        Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth(),
+                    ) {
+                        Row(
+                            Modifier.padding(start = 16.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "${formatTime(controller.positionMs)} / ${formatTime(item.durationMs)}",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            IconButton(onClick = {
+                                controller.setFullscreen(!controller.isFullscreen)
+                                interactions++
+                            }) {
+                                Icon(
+                                    imageVector = if (controller.isFullscreen) {
+                                        Icons.Filled.FullscreenExit
+                                    } else {
+                                        Icons.Filled.Fullscreen
+                                    },
+                                    contentDescription = stringResource(
+                                        if (controller.isFullscreen) {
+                                            R.string.player_exit_fullscreen
+                                        } else {
+                                            R.string.player_fullscreen
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                        SeekBar(
+                            progress = fraction,
+                            onSeek = { f ->
+                                controller.seekTo((f * item.durationMs).toLong())
+                                interactions++
+                            },
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // Con los controles ocultos queda una línea fina de progreso.
+        if (!visible) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomStart)
+                    .fillMaxWidth(fraction)
+                    .height(2.dp)
+                    .background(MaterialTheme.colorScheme.primary),
+            )
+        }
+
+        // Indicador de doble toque (±10 s)
+        if (skip != 0) {
+            Column(
+                Modifier
+                    .align(if (skip > 0) Alignment.CenterEnd else Alignment.CenterStart)
+                    .padding(horizontal = 48.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.5f))
+                    .padding(16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = if (skip > 0) Icons.Filled.FastForward else Icons.Filled.FastRewind,
+                    contentDescription = null,
+                    tint = Color.White,
+                )
+                Text(
+                    text = stringResource(R.string.player_skip_seconds),
+                    color = Color.White,
+                    style = MaterialTheme.typography.labelSmall,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeekBar(
+    progress: Float,
+    onSeek: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var dragging by remember { mutableStateOf(false) }
+    var dragValue by remember { mutableFloatStateOf(0f) }
+    val currentOnSeek by rememberUpdatedState(onSeek)
+    val shown = if (dragging) dragValue else progress
+    val color = MaterialTheme.colorScheme.primary
+
+    Canvas(
+        modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .pointerInput(Unit) {
+                detectTapGestures { o ->
+                    currentOnSeek((o.x / size.width).coerceIn(0f, 1f))
+                }
+            }
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragStart = { o ->
+                        dragging = true
+                        dragValue = (o.x / size.width).coerceIn(0f, 1f)
+                    },
+                    onDragEnd = {
+                        dragging = false
+                        currentOnSeek(dragValue)
+                    },
+                    onDragCancel = { dragging = false },
+                    onHorizontalDrag = { change, _ ->
+                        dragValue = (change.position.x / size.width).coerceIn(0f, 1f)
+                    },
+                )
+            },
+    ) {
+        val cy = size.height / 2f
+        val stroke = 3.dp.toPx()
+        drawLine(
+            color = Color.White.copy(alpha = 0.35f),
+            start = Offset(0f, cy),
+            end = Offset(size.width, cy),
+            strokeWidth = stroke,
+        )
+        drawLine(
+            color = color,
+            start = Offset(0f, cy),
+            end = Offset(size.width * shown, cy),
+            strokeWidth = stroke,
+        )
+        drawCircle(
+            color = color,
+            radius = if (dragging) 9.dp.toPx() else 6.dp.toPx(),
+            center = Offset(size.width * shown, cy),
+        )
+    }
+}

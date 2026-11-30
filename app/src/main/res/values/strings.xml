@@ -24,4 +24,27 @@
     <string name="clear_history">Borrar historial</string>
     <string name="search_results_for">Resultados de «%1$s»</string>
     <string name="search_history_empty">Sin búsquedas recientes</string>
+
+    <string name="settings_personalization">Personalización</string>
+
+    <string name="player_minimize">Minimizar</string>
+    <string name="player_play">Reproducir</string>
+    <string name="player_pause">Pausar</string>
+    <string name="player_next">Siguiente</string>
+    <string name="player_previous">Anterior</string>
+    <string name="player_close">Cerrar reproductor</string>
+    <string name="player_fullscreen">Pantalla completa</string>
+    <string name="player_exit_fullscreen">Salir de pantalla completa</string>
+    <string name="player_captions">Subtítulos</string>
+    <string name="player_more">Más opciones</string>
+    <string name="player_skip_seconds">10 s</string>
+    <string name="player_subscribe">Suscribirse</string>
+    <string name="player_subscribed">Suscrito</string>
+    <string name="player_like">Me gusta</string>
+    <string name="player_dislike">No me gusta</string>
+    <string name="player_share">Compartir</string>
+    <string name="player_download">Descargar</string>
+    <string name="player_save">Guardar</string>
+    <string name="player_comments">Comentarios</string>
+    <string name="player_more_text">…más</string>
 </resources>
