@@ -6,7 +6,7 @@ object Routes {
     const val LIBRARY = "library"
     const val SETTINGS = "settings"
 
-    // Pantalla independiente (sin barra inferior)
+    // Búsqueda comparte la barra inferior con las pestañas principales
     const val SEARCH = "search"
 
     // Subpantallas de Configuración
@@ -16,4 +16,12 @@ object Routes {
     const val SETTINGS_MODES = "settings/modes"
     const val SETTINGS_PERSONALIZATION = "settings/personalization"
     const val SETTINGS_REPORT = "settings/report"
+}
+
+/** La búsqueda pertenece visualmente a Inicio; las subpantallas de ajustes conservan su diseño. */
+fun bottomTabForRoute(route: String?): String? = when (route) {
+    Routes.HOME, Routes.SEARCH -> Routes.HOME
+    Routes.LIBRARY -> Routes.LIBRARY
+    Routes.SETTINGS -> Routes.SETTINGS
+    else -> null
 }

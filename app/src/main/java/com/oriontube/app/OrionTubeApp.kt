@@ -27,13 +27,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.oriontube.app.navigation.Routes
+import com.oriontube.app.navigation.bottomTabForRoute
 import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.home.HomeScreen
 import com.oriontube.app.ui.library.LibraryScreen
@@ -69,8 +69,9 @@ fun OrionTubeApp(player: PlayerController) {
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 
-    // La barra inferior solo se ve en las 3 pestañas principales.
-    val showBottomBar = tabs.any { it.route == currentDestination?.route }
+    // Búsqueda mantiene la navegación principal y pertenece a Inicio.
+    val selectedTab = bottomTabForRoute(currentDestination?.route)
+    val showBottomBar = selectedTab != null
 
     // El mini reproductor se apoya sobre la barra inferior (o sobre el borde si no hay barra).
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -88,7 +89,7 @@ fun OrionTubeApp(player: PlayerController) {
                 if (showBottomBar) {
                     NavigationBar {
                         tabs.forEach { tab ->
-                            val selected = currentDestination?.hierarchy?.any { it.route == tab.route } == true
+                            val selected = selectedTab == tab.route
                             NavigationBarItem(
                                 selected = selected,
                                 onClick = {
