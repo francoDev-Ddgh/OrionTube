@@ -80,7 +80,7 @@ class MainActivity : ComponentActivity() {
         controller?.setPipMode(isInPictureInPictureMode)
     }
     fun playAudioInBackground() {
-        controller?.setAudioOnly(true)
+        controller?.updateAudioOnly(true)
         updatePipParams(allow = false)
         moveTaskToBack(true)
     }

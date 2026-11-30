@@ -220,7 +220,7 @@ fun PlayerDetails(
                     }
                 }
                 ActionPill(Icons.Outlined.Headphones, if (controller.isAudioOnly) "Vídeo" else "Audio") {
-                    if (controller.isAudioOnly) controller.setAudioOnly(false)
+                    if (controller.isAudioOnly) controller.updateAudioOnly(false)
                     else (context as? MainActivity)?.playAudioInBackground()
                 }
                 ActionPill(Icons.Outlined.Download, stringResource(R.string.player_download))

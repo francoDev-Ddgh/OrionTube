@@ -197,7 +197,8 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
                 val candidates = stream.videos.filter { !it.combined && stream.audios.isNotEmpty() }.ifEmpty { stream.videos.filter { it.combined } }
                 val allowed = candidates.filter { resolutionOf(it) in 1..qualityLimit() }
                 qualityUnavailable = candidates.isNotEmpty() && allowed.isEmpty()
-                val video = allowed.maxByOrNull { resolutionOf(it) } ?: candidates.minByOrNull { resolutionOf(it).let { h -> if (h > 0) h else Int.MAX_VALUE } }
+                val preferredHeight = bestHeight(allowed.map(::resolutionOf), qualityLimit())
+                val video = allowed.firstOrNull { resolutionOf(it) == preferredHeight } ?: candidates.minByOrNull { resolutionOf(it).let { h -> if (h > 0) h else Int.MAX_VALUE } }
                 if (video != null) {
                     val audios = if (video.combined) emptyList() else stream.audios
                     val best = chooseDefaultAudio(audios)
@@ -447,8 +448,10 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             return
         }
         val currentVideo = options.videos.firstOrNull { it.id == selectedVideoId } ?: return
-        val candidates = options.videos.filter { it.combined == currentVideo.combined }
-        val video = candidates.filter { resolutionOf(it) in 1..qualityLimit() }.maxByOrNull { resolutionOf(it) }
+        // Si audio y vídeo vienen unidos no se sustituye la pista de audio sin consentimiento.
+        val candidates = if (currentVideo.combined) listOf(currentVideo) else options.videos.filter { !it.combined }
+        val preferredHeight = bestHeight(candidates.map(::resolutionOf), qualityLimit())
+        val video = candidates.firstOrNull { resolutionOf(it) == preferredHeight }
         qualityUnavailable = video == null
         if (video == null || video.id == selectedVideoId) {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -462,7 +465,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         refreshVideoQuality()
     }
 
-    fun setAudioOnly(value: Boolean) {
+    fun updateAudioOnly(value: Boolean) {
         isAudioOnly = value
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, value || qualityUnavailable).build()
