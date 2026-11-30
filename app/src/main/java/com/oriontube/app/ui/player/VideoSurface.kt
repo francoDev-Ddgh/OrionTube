@@ -2,21 +2,28 @@ package com.oriontube.app.ui.player
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import com.oriontube.app.data.VideoItem
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.ui.PlayerView
+import com.oriontube.app.player.PlayerController
 
-/**
- * Aquí se conectará Media3 (PlayerView dentro de AndroidView).
- * Por ahora pinta un degradado del color del video.
- */
 @Composable
-fun VideoSurface(item: VideoItem, modifier: Modifier = Modifier) {
-    Box(
-        modifier.background(
-            Brush.linearGradient(listOf(Color(item.colorA), Color(item.colorB))),
-        ),
-    )
+fun VideoSurface(controller: PlayerController, modifier: Modifier = Modifier) {
+    Box(modifier.background(Color.Black)) {
+        AndroidView(factory = { context -> PlayerView(context).apply {
+            useController = false
+            player = controller.player
+        } }, update = { it.player = controller.player }, modifier = Modifier.fillMaxSize())
+        if (controller.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
+        controller.error?.let { Text("$it\nToca reproducir para reintentar.", color = Color.White,
+            modifier = Modifier.align(Alignment.Center).background(Color.Black).padding(12.dp)) }
+    }
 }

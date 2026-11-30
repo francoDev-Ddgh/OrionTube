@@ -17,8 +17,22 @@ android {
         versionName = "0.1.0"
     }
 
+    // Clave temporal en CI. Para distribución real usa una clave estable y secreta.
+    val temporaryKeystore = System.getenv("ORION_KEYSTORE_PATH")
+    signingConfigs {
+        if (!temporaryKeystore.isNullOrBlank()) {
+            create("ciRelease") {
+                storeFile = file(temporaryKeystore)
+                storePassword = System.getenv("ORION_KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("ORION_KEY_ALIAS")
+                keyPassword = System.getenv("ORION_KEY_PASSWORD")
+            }
+        }
+    }
+
     buildTypes {
         release {
+            if (!temporaryKeystore.isNullOrBlank()) signingConfig = signingConfigs.getByName("ciRelease")
             isMinifyEnabled = true
             isShrinkResources = true
             isDebuggable = false
@@ -58,6 +72,11 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-exoplayer-hls:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     // Extracción de streams (mismas versiones que usa NewPipe)
     implementation("com.github.TeamNewPipe:NewPipeExtractor:v0.27.1")

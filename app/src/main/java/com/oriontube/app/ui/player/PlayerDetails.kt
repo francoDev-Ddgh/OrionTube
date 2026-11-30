@@ -60,7 +60,7 @@ fun PlayerDetails(
 ) {
     var titleExpanded by remember(item.id) { mutableStateOf(false) }
     var subscribed by remember(item.id) { mutableStateOf(false) }
-    val related = remember(item.id) { DemoVideos.all.filter { it.id != item.id } }
+    val related = emptyList<VideoItem>() // Recomendaciones reales pendientes.
 
     LazyColumn(
         modifier = modifier,

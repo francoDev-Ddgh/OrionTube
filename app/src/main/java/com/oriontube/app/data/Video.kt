@@ -10,6 +10,7 @@ data class VideoItem(
     val durationMs: Long,
     val colorA: Long,
     val colorB: Long,
+    val thumbnailUrl: String? = null,
 )
 
 /** Datos de ejemplo. Se reemplazan por los resultados reales de NewPipe Extractor. */

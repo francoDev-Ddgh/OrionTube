@@ -135,7 +135,7 @@ fun OrionTubeApp() {
                 }
 
                 composable(Routes.SEARCH) {
-                    SearchScreen(onBack = { navController.popBackStack() })
+                    SearchScreen(onBack = { navController.popBackStack() }, onVideoClick = player::open)
                 }
 
                 composable(Routes.SETTINGS_STREAMING) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -25,6 +26,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.data.VideoItem
+import coil.compose.AsyncImage
+import androidx.compose.ui.layout.ContentScale
 
 fun formatTime(ms: Long): String {
     val total = ms / 1000
@@ -41,6 +44,7 @@ fun VideoThumbnail(item: VideoItem, modifier: Modifier = Modifier) {
             .aspectRatio(16f / 9f)
             .background(Brush.linearGradient(listOf(Color(item.colorA), Color(item.colorB)))),
     ) {
+        if (item.thumbnailUrl != null) AsyncImage(model = item.thumbnailUrl, contentDescription = null, modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Text(
             text = formatTime(item.durationMs),
             color = Color.White,

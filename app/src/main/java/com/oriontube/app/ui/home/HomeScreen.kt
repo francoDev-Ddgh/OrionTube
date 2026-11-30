@@ -61,10 +61,6 @@ fun HomeScreen(
             )
         },
     ) { padding ->
-        LazyColumn(modifier = Modifier.padding(padding)) {
-            items(DemoVideos.all, key = { it.id }) { video ->
-                VideoCard(item = video, onClick = { onVideoClick(video) })
-            }
-        }
+        Text("Usa la búsqueda para encontrar y reproducir vídeos. El feed de Inicio aún está pendiente.", modifier = Modifier.padding(padding).padding(24.dp))
     }
 }

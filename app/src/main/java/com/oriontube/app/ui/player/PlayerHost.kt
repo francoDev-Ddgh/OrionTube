@@ -79,14 +79,6 @@ fun PlayerHost(
 
     FullscreenEffect(controller.isFullscreen)
 
-    // Reloj simulado de reproducción (se reemplaza por Media3).
-    LaunchedEffect(controller.isPlaying, controller.current) {
-        while (controller.isPlaying) {
-            delay(250)
-            controller.advance(250)
-        }
-    }
-
     val item = controller.current
     if (item != null) {
         PlayerContent(item, controller, bottomInset, modifier)
@@ -206,7 +198,7 @@ private fun PlayerContent(
                             .offset { IntOffset(0, videoTop.roundToInt()) }
                             .size(videoWDp, videoHDp),
                     ) {
-                        VideoSurface(item, Modifier.fillMaxSize())
+                        VideoSurface(controller, Modifier.fillMaxSize())
                         if (p > 0.6f) {
                             val controlsAlpha = ((p - 0.6f) / 0.4f).coerceIn(0f, 1f)
                             PlayerControls(
@@ -231,8 +223,8 @@ private fun PlayerContent(
                                 .graphicsLayer { alpha = (1f - p * 2f).coerceIn(0f, 1f) },
                         )
                         // Barra de progreso fina
-                        val fraction = if (item.durationMs > 0) {
-                            (controller.positionMs.toFloat() / item.durationMs).coerceIn(0f, 1f)
+                        val fraction = if (controller.durationMs > 0) {
+                            (controller.positionMs.toFloat() / controller.durationMs).coerceIn(0f, 1f)
                         } else 0f
                         Box(
                             Modifier

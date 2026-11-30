@@ -46,17 +46,36 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oriontube.app.R
-import com.oriontube.app.ui.components.ComingSoonContent
+import com.oriontube.app.ui.components.VideoCard
+import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.stream.NewPipeSource
+import androidx.compose.material3.CircularProgressIndicator
+import kotlinx.coroutines.CancellationException
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SearchScreen(
     onBack: () -> Unit,
+    onVideoClick: (VideoItem) -> Unit,
     viewModel: SearchViewModel = viewModel(),
 ) {
     val history by viewModel.history.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
     var submitted by rememberSaveable { mutableStateOf<String?>(null) }
+
+    var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(submitted) {
+        val q = submitted ?: return@LaunchedEffect
+        loading = true
+        error = null
+        videos = emptyList()
+        try { videos = NewPipeSource.search(q) }
+        catch (e: CancellationException) { throw e }
+        catch (e: Exception) { error = "No se pudo buscar: ${e.localizedMessage ?: "error de red"}" }
+        finally { loading = false }
+    }
 
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -139,7 +158,12 @@ fun SearchScreen(
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(16.dp),
                 )
-                ComingSoonContent()
+                when {
+                    loading -> CircularProgressIndicator(Modifier.padding(16.dp))
+                    error != null -> Text(error!!, modifier = Modifier.padding(16.dp))
+                    videos.isEmpty() -> Text("Sin resultados", modifier = Modifier.padding(16.dp))
+                    else -> LazyColumn { items(videos, key = { it.id }) { video -> VideoCard(video, onClick = { onVideoClick(video) }) } }
+                }
             }
         } else {
             val filtered = history.filter { it.query.contains(query.trim(), ignoreCase = true) }

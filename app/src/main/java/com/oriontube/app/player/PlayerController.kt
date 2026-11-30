@@ -3,6 +3,21 @@ package com.oriontube.app.player
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import android.content.Context
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.C
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.MergingMediaSource
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import androidx.media3.datasource.DefaultHttpDataSource
+import com.oriontube.app.data.stream.NewPipeSource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -20,7 +35,35 @@ import kotlinx.coroutines.launch
  * Estado del reproductor. Hoy la reproducción es simulada (UI); luego se conecta a Media3.
  */
 @Stable
-class PlayerController(private val scope: CoroutineScope) {
+class PlayerController(private val scope: CoroutineScope, context: Context) {
+    val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext).build()
+    private var loadJob: Job? = null
+    var error by mutableStateOf<String?>(null)
+        private set
+    var loading by mutableStateOf(false)
+        private set
+    var durationMs by mutableLongStateOf(0L)
+        private set
+
+    init {
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(value: Boolean) { isPlaying = value }
+            override fun onPlayerError(e: PlaybackException) {
+                loading = false
+                error = "Error de reproducción: ${e.localizedMessage ?: "stream no disponible"}"
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY || state == Player.STATE_ENDED) loading = false
+            }
+        })
+        scope.launch {
+            while (true) {
+                positionMs = player.currentPosition.coerceAtLeast(0)
+                if (player.duration != C.TIME_UNSET && player.duration > 0) durationMs = player.duration
+                delay(250)
+            }
+        }
+    }
 
     var current by mutableStateOf<VideoItem?>(null)
         private set
@@ -37,7 +80,6 @@ class PlayerController(private val scope: CoroutineScope) {
     /** 1f = reproductor expandido, 0f = mini reproductor. */
     val progress = Animatable(1f)
 
-    private val durationMs: Long get() = current?.durationMs ?: 0L
 
     fun open(item: VideoItem) {
         scope.launch {
@@ -48,9 +90,35 @@ class PlayerController(private val scope: CoroutineScope) {
     }
 
     private fun switchTo(item: VideoItem) {
+        loadJob?.cancel()
+        player.stop()
+        player.clearMediaItems()
         current = item
         positionMs = 0L
-        isPlaying = true
+        durationMs = item.durationMs
+        loading = true
+        error = null
+        loadJob = scope.launch {
+            try {
+                val stream = NewPipeSource.resolve(item.id)
+                if (stream.audioUrl != null) {
+                    val factory = ProgressiveMediaSource.Factory(DefaultHttpDataSource.Factory())
+                    player.setMediaSource(MergingMediaSource(
+                        factory.createMediaSource(MediaItem.fromUri(stream.videoUrl)),
+                        factory.createMediaSource(MediaItem.fromUri(stream.audioUrl))))
+                } else {
+                    val media = MediaItem.Builder().setUri(stream.videoUrl)
+                    if (stream.hls) media.setMimeType("application/x-mpegURL")
+                    player.setMediaItem(media.build())
+                }
+                player.prepare()
+                player.play()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) {
+                loading = false
+                error = "No se pudo abrir el vídeo: ${e.localizedMessage ?: "error de extracción"}"
+            }
+        }
     }
 
     fun expand() {
@@ -63,6 +131,11 @@ class PlayerController(private val scope: CoroutineScope) {
     }
 
     fun close() {
+        loadJob?.cancel()
+        player.stop()
+        player.clearMediaItems()
+        loading = false
+        error = null
         isPlaying = false
         isFullscreen = false
         current = null
@@ -73,38 +146,17 @@ class PlayerController(private val scope: CoroutineScope) {
     }
 
     fun togglePlay() {
-        if (!isPlaying && positionMs >= durationMs) positionMs = 0L
-        isPlaying = !isPlaying
+        if (error != null) { current?.let { switchTo(it) }; return }
+        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
+        if (player.isPlaying || player.playWhenReady) player.pause() else player.play()
     }
 
-    fun seekTo(ms: Long) {
-        positionMs = ms.coerceIn(0L, durationMs)
-    }
-
+    fun seekTo(ms: Long) { player.seekTo(ms.coerceIn(0L, durationMs.coerceAtLeast(0L))) }
     fun seekBy(deltaMs: Long) = seekTo(positionMs + deltaMs)
-
-    fun playNext() {
-        val list = DemoVideos.all
-        val i = list.indexOfFirst { it.id == current?.id }
-        switchTo(list[(i + 1) % list.size])
-    }
-
-    fun playPrevious() {
-        if (positionMs > 3_000L) {
-            seekTo(0L)
-            return
-        }
-        val list = DemoVideos.all
-        val i = list.indexOfFirst { it.id == current?.id }
-        switchTo(list[(i - 1 + list.size) % list.size])
-    }
-
-    /** Llamado por el reloj simulado mientras "reproduce". */
-    internal fun advance(ms: Long) {
-        if (!isPlaying) return
-        positionMs = (positionMs + ms).coerceAtMost(durationMs)
-        if (positionMs >= durationMs) isPlaying = false
-    }
+    // No hay cola de reproducción todavía.
+    fun playNext() = Unit
+    fun playPrevious() = seekTo(0)
+    fun release() { loadJob?.cancel(); player.release() }
 
     // ---- Gestos de arrastre vertical (minimizar / expandir) ----
 
@@ -145,5 +197,8 @@ class PlayerController(private val scope: CoroutineScope) {
 @Composable
 fun rememberPlayerController(): PlayerController {
     val scope = rememberCoroutineScope()
-    return remember(scope) { PlayerController(scope) }
+    val context = LocalContext.current
+    val controller = remember(scope, context) { PlayerController(scope, context) }
+    DisposableEffect(controller) { onDispose { controller.release() } }
+    return controller
 }

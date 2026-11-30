@@ -1,0 +1,51 @@
+name: Android Release
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Generate temporary release key
+        shell: bash
+        run: |
+          keytool -genkeypair -noprompt -keystore "$RUNNER_TEMP/orion-temporary.jks" \
+            -storepass temporary-ci-password -keypass temporary-ci-password \
+            -alias orion-ci -keyalg RSA -keysize 2048 -validity 30 \
+            -dname 'CN=OrionTube Temporary CI,O=Development,C=MX'
+      - name: Assemble signed release
+        env:
+          ORION_KEYSTORE_PATH: ${{ runner.temp }}/orion-temporary.jks
+          ORION_KEYSTORE_PASSWORD: temporary-ci-password
+          ORION_KEY_ALIAS: orion-ci
+          ORION_KEY_PASSWORD: temporary-ci-password
+        run: gradle --no-daemon --stacktrace assembleRelease
+      - name: Verify APK signature
+        run: |
+          BUILD_TOOLS=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)
+          "$ANDROID_HOME/build-tools/$BUILD_TOOLS/apksigner" verify --verbose --print-certs app/build/outputs/apk/release/app-release.apk
+      - name: Upload APK and R8 mapping
+        uses: actions/upload-artifact@v4
+        with:
+          name: OrionTube-release-temporal
+          path: |
+            app/build/outputs/apk/release/app-release.apk
+            app/build/outputs/mapping/release/mapping.txt
+          if-no-files-found: error
+          retention-days: 14

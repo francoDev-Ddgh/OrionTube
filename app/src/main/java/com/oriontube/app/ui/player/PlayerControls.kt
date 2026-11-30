@@ -75,9 +75,9 @@ fun PlayerControls(
     var skipTick by remember { mutableIntStateOf(0) }
 
     val playing = controller.isPlaying
-    val ended = controller.positionMs >= item.durationMs
-    val fraction = if (item.durationMs > 0) {
-        (controller.positionMs.toFloat() / item.durationMs).coerceIn(0f, 1f)
+    val ended = controller.durationMs > 0 && controller.positionMs >= controller.durationMs
+    val fraction = if (controller.durationMs > 0) {
+        (controller.positionMs.toFloat() / controller.durationMs).coerceIn(0f, 1f)
     } else 0f
 
     // Oculta los controles a los 3 s mientras se reproduce.
@@ -186,6 +186,7 @@ fun PlayerControls(
                         }
                         IconButton(
                             onClick = { controller.playNext(); interactions++ },
+                            enabled = false,
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
@@ -207,7 +208,7 @@ fun PlayerControls(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "${formatTime(controller.positionMs)} / ${formatTime(item.durationMs)}",
+                                text = "${formatTime(controller.positionMs)} / ${formatTime(controller.durationMs)}",
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Spacer(Modifier.weight(1f))
@@ -234,7 +235,7 @@ fun PlayerControls(
                         SeekBar(
                             progress = fraction,
                             onSeek = { f ->
-                                controller.seekTo((f * item.durationMs).toLong())
+                                controller.seekTo((f * controller.durationMs).toLong())
                                 interactions++
                             },
                             modifier = Modifier.padding(horizontal = 12.dp),
