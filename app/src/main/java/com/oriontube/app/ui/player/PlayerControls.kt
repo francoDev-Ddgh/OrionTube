@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
@@ -474,19 +475,28 @@ internal fun LanguageDialog(controller: PlayerController, onDismiss: () -> Unit,
                 Text("No hay pistas de idioma seleccionables para esta fuente.")
             } else if (adaptive) {
                 controller.adaptiveAudioOptions.forEach { track ->
-                    QualityOption(track.label, track.selected) {
+                    AudioTrackOption(track.label, track.selected) {
                         controller.chooseAdaptiveLanguage(track); onDismiss()
                     }
                 }
             } else {
                 audios.forEach { audio ->
-                    QualityOption(audio.label,
+                    AudioTrackOption(audio.label,
                         audio.id == controller.selectedAudioId) {
                         controller.chooseLanguage(audio.id); onDismiss()
                     }
                 }
             }
         } }, confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } })
+}
+
+@Composable
+private fun AudioTrackOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
+        .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        if (selected) Icon(Icons.Filled.Check, contentDescription = "Seleccionada", tint = MaterialTheme.colorScheme.primary)
+    }
 }
 
 @Composable
