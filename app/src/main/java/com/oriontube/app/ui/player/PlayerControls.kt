@@ -213,7 +213,7 @@ fun PlayerControls(
                             )
                             Spacer(Modifier.weight(1f))
                             IconButton(onClick = {
-                                controller.setFullscreen(!controller.isFullscreen)
+                                controller.updateFullscreen(!controller.isFullscreen)
                                 interactions++
                             }) {
                                 Icon(

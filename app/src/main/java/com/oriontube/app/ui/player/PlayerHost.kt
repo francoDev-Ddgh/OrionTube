@@ -74,7 +74,7 @@ fun PlayerHost(
     val expanded by remember { derivedStateOf { controller.progress.value > 0.5f } }
 
     BackHandler(enabled = controller.current != null && expanded) {
-        if (controller.isFullscreen) controller.setFullscreen(false) else controller.minimize()
+        if (controller.isFullscreen) controller.updateFullscreen(false) else controller.minimize()
     }
 
     FullscreenEffect(controller.isFullscreen)

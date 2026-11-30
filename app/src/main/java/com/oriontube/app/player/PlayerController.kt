@@ -141,7 +141,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         current = null
     }
 
-    fun setFullscreen(value: Boolean) {
+    fun updateFullscreen(value: Boolean) {
         isFullscreen = value
     }
 
