@@ -52,19 +52,19 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         .build()
     private var loadJob: Job? = null
     private var selectionJob: Job? = null
-    private val systemLocale: Locale get() = Resources.getSystem().configuration.locales[0] ?: Locale.getDefault()
+    private val systemLocale: Locale get() = Locale.getDefault()
     private var manualLanguageTag: String? = null
     private val targetLocale: Locale get() = manualLanguageTag?.let { Locale.forLanguageTag(it) } ?: systemLocale
-    private var pendingVideoId: String? = null
-    private var pendingInitial = false
     private var resumeAfterWarning = true
     private var awaitingAdaptiveLanguage = false
-    var languageWarning by mutableStateOf<String?>(null)
+    private var manualTrackId: String? = null
+    private var manualAdaptiveKey: String? = null
+    private var manualChoice = false
+    private var warnedForVideo = false
+    data class LanguageNotice(val message: String, val sequence: Long)
+    var languageNotice by mutableStateOf<LanguageNotice?>(null)
         private set
-    var warningHasEnglish by mutableStateOf(false)
-        private set
-    var warningCanContinueUnknown by mutableStateOf(false)
-        private set
+    private var noticeSequence = 0L
     var speed by mutableStateOf(1f)
         private set
     var trackSelectionVersion by mutableLongStateOf(0L)
@@ -139,9 +139,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         loadJob?.cancel()
         selectionJob?.cancel()
         adaptiveMode = null
-        languageWarning = null
-        pendingVideoId = null
+        languageNotice = null
         manualLanguageTag = null
+        manualTrackId = null
+        manualAdaptiveKey = null
+        manualChoice = false
+        warnedForVideo = false
         awaitingAdaptiveLanguage = false
         availableTracks = Tracks.EMPTY
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -166,16 +169,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
                     ?: candidates.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
                 if (video != null) {
                     val audios = if (video.combined) emptyList() else stream.audios
-                    val best = audios.maxByOrNull { languageScore(it.languageTag, systemLocale) }
-                    if (best != null && languageScore(best.languageTag, systemLocale) > 0) {
-                        applySelection(video.id, best.id, initial = true)
-                    } else {
-                        pendingVideoId = video.id
-                        pendingInitial = true
-                        resumeAfterWarning = true
-                        showLanguageWarning(audios.map { it.languageTag })
-                        loading = false
-                    }
+                    val best = chooseDefaultAudio(audios)
+                    if (best == null) notifyMissing(null, false)
+                    applySelection(video.id, best?.id, initial = true)
                 } else {
                     selectAdaptive(if (stream.hlsUrl != null) "HLS" else "DASH", initial = true)
                 }
@@ -225,16 +221,10 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         val options = streamOptions ?: return
         val video = options.videos.firstOrNull { it.id == id } ?: return
         val chosen = options.audios.firstOrNull { it.id == selectedAudioId }
-            ?: options.audios.maxByOrNull { languageScore(it.languageTag, targetLocale) }
-        if (!video.combined && chosen != null && (manualLanguageTag != null || languageScore(chosen.languageTag, targetLocale) > 0)) {
-            applySelection(id, chosen.id)
-        } else {
-            pendingVideoId = id
-            pendingInitial = false
-            resumeAfterWarning = player.playWhenReady
-            player.pause()
-            showLanguageWarning(if (video.combined) emptyList() else options.audios.map { it.languageTag })
-        }
+            ?: options.audios.firstOrNull { it.trackId != null && it.trackId == manualTrackId }
+            ?: chooseDefaultAudio(options.audios)
+        applySelection(id, if (video.combined) null else chosen?.id)
+
     }
 
     fun selectAudio(id: String) {
@@ -283,83 +273,83 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
 
     fun isAdaptiveAuto(type: Int): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == type }
 
-    private fun showLanguageWarning(tags: List<String?>) {
-        val known = tags.filterNotNull().filter { languageScore(it, Locale.forLanguageTag(it)) > 0 }
-        val name = targetLocale.getDisplayName(Locale("es")).ifBlank { targetLocale.toLanguageTag() }
-        languageWarning = if (known.isEmpty())
-            "No se pudo identificar el idioma del audio de este vídeo. El idioma preferido es $name."
-        else "Este vídeo no ofrece $name entre los idiomas de audio identificados."
-        warningHasEnglish = known.any { languageScore(it, Locale.ENGLISH) > 0 }
-        warningCanContinueUnknown = known.isEmpty()
+    private fun notifyMissing(name: String?, known: Boolean) {
+        if (warnedForVideo || manualChoice) return
+        warnedForVideo = true
+        val systemName = systemLocale.getDisplayName(Locale.getDefault()).ifBlank { systemLocale.toLanguageTag() }
+        val message = if (known)
+            "Este video no tiene audio en $systemName. Reproduciendo: ${name ?: "Pista 1"}."
+        else "No se pudo identificar el idioma de audio. Reproduciendo: ${name ?: "Pista 1"}."
+        languageNotice = LanguageNotice(message, ++noticeSequence)
     }
+
+    private fun chooseDefaultAudio(audios: List<com.oriontube.app.data.stream.AudioQuality>): com.oriontube.app.data.stream.AudioQuality? {
+        if (audios.isEmpty()) return null
+        if (manualChoice) return audios.firstOrNull { it.trackId != null && it.trackId == manualTrackId }
+            ?: audios.firstOrNull { it.languageTag != null && it.languageTag == manualLanguageTag }
+            ?: audios.first()
+        val best = audios.maxWithOrNull(compareBy<com.oriontube.app.data.stream.AudioQuality> {
+            languageScore(it.languageTag, targetLocale)
+        }.thenBy { it.original }.thenBy { it.bitrate })!!
+        if (languageScore(best.languageTag, targetLocale) > 0) return best
+        // Once the user has chosen, never silently switch to the system preference.
+        val fallback = if (manualChoice) audios.firstOrNull { it.trackId != null && it.trackId == manualTrackId }
+            ?: audios.firstOrNull { it.languageTag == manualLanguageTag && manualLanguageTag != null }
+            else audios.firstOrNull { it.original }
+        val result = fallback ?: audios.first()
+        if (!manualChoice) notifyMissing(result.label, audios.any { it.languageTag != null })
+        return result
+    }
+
+    val adaptiveAudioOptions: List<AdaptiveAudioTrack>
+        get() = adaptiveAudioTracks(availableTracks, streamOptions?.audios.orEmpty())
 
     private fun checkAdaptiveLanguage() {
         if (!awaitingAdaptiveLanguage) return
-        val candidates = availableTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.flatMap { group ->
-            (0 until group.length).filter { group.isTrackSupported(it) }.map { group to it }
-        }
+        val candidates = adaptiveAudioOptions
         if (candidates.isEmpty() && player.playbackState != Player.STATE_READY) return
         awaitingAdaptiveLanguage = false
-        val best = candidates.maxByOrNull { (g, i) -> languageScore(g.getTrackFormat(i).language, targetLocale) }
-        if (best != null && languageScore(best.first.getTrackFormat(best.second).language, targetLocale) > 0) {
-            selectAdaptiveTrack(best.first, best.second)
-            if (resumeAfterWarning) player.play() else player.pause()
-        } else {
-            player.pause()
-            showLanguageWarning(candidates.map { (g, i) -> g.getTrackFormat(i).language })
-        }
+        val preferred = candidates.maxWithOrNull(compareBy<AdaptiveAudioTrack> {
+            languageScore(it.locale?.toLanguageTag(), targetLocale)
+        }.thenBy { it.original })
+        val matching = if (manualChoice) candidates.firstOrNull { it.key == manualAdaptiveKey }
+            ?: candidates.firstOrNull { manualLanguageTag != null && it.locale?.toLanguageTag() == manualLanguageTag }
+        else preferred?.takeIf { languageScore(it.locale?.toLanguageTag(), targetLocale) > 0 }
+        // If a manually selected track is absent from another manifest, leave selection to
+        // Media3 rather than replacing the user's choice with the system preference.
+        val chosen = matching ?: if (manualChoice) null else candidates.firstOrNull { it.original } ?: candidates.firstOrNull()
+        if (matching == null && !manualChoice) notifyMissing(chosen?.label, candidates.any { it.locale != null })
+        if (chosen != null) selectAdaptiveAudioTrack(chosen)
+        if (resumeAfterWarning) player.play() else player.pause()
     }
 
     val canChooseLanguage: Boolean
-        get() = if (adaptiveMode != null) availableTracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSupported }
+        get() = if (adaptiveMode != null) adaptiveAudioOptions.isNotEmpty()
             else streamOptions?.audios?.isNotEmpty() == true &&
-                (pendingVideoId?.let { id -> streamOptions?.videos?.firstOrNull { it.id == id }?.combined == false }
-                    ?: (streamOptions?.videos?.firstOrNull { it.id == selectedVideoId }?.combined == false))
+                streamOptions?.videos?.firstOrNull { it.id == selectedVideoId }?.combined == false
 
-    fun continueEnglish() {
-        if (pendingVideoId != null) {
-            val audio = streamOptions?.audios?.firstOrNull { languageScore(it.languageTag, Locale.ENGLISH) > 0 } ?: return
-            chooseLanguage(audio.id)
-        } else {
-            val choice = availableTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }.firstNotNullOfOrNull { g ->
-                (0 until g.length).firstOrNull { g.isTrackSupported(it) && languageScore(g.getTrackFormat(it).language, Locale.ENGLISH) > 0 }?.let { g to it }
-            } ?: return
-            manualLanguageTag = choice.first.getTrackFormat(choice.second).language
-            selectAdaptiveTrack(choice.first, choice.second)
-            languageWarning = null
-            if (resumeAfterWarning) player.play() else player.pause()
-        }
-    }
-
-    fun continueUnknownLanguage() {
-        if (!warningCanContinueUnknown) return
-        val videoId = pendingVideoId
-        languageWarning = null
-        pendingVideoId = null
-        if (videoId != null) applySelection(videoId, streamOptions?.audios?.firstOrNull()?.id, pendingInitial, resumeAfterWarning)
-        else if (resumeAfterWarning) player.play()
+    private fun selectAdaptiveAudioTrack(track: AdaptiveAudioTrack) {
+        if (adaptiveMode == null || track.group !in player.currentTracks.groups) return
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setOverrideForType(TrackSelectionOverride(track.group.mediaTrackGroup, track.indices)).build()
+        trackSelectionVersion++
     }
 
     fun chooseLanguage(id: String) {
         val chosen = streamOptions?.audios?.firstOrNull { it.id == id } ?: return
+        manualChoice = true
+        manualTrackId = chosen.trackId
+        manualAdaptiveKey = null
         manualLanguageTag = chosen.languageTag
-        val pending = pendingVideoId
-        if (pending != null) {
-            if (streamOptions?.audios?.none { it.id == id } != false) return
-            languageWarning = null
-            pendingVideoId = null
-            applySelection(pending, id, pendingInitial, resumeAfterWarning)
-        } else selectAudio(id)
+        selectAudio(id)
     }
 
-    fun chooseAdaptiveLanguage(group: Tracks.Group, index: Int) {
-        if (index !in 0 until group.length) return
-        manualLanguageTag = group.getTrackFormat(index).language
-        selectAdaptiveTrack(group, index)
-        if (languageWarning != null) {
-            languageWarning = null
-            if (resumeAfterWarning) player.play() else player.pause()
-        }
+    fun chooseAdaptiveLanguage(track: AdaptiveAudioTrack) {
+        manualChoice = true
+        manualLanguageTag = track.locale?.toLanguageTag()
+        manualAdaptiveKey = track.key
+        manualTrackId = streamOptions?.audios?.firstOrNull { it.label == track.label }?.trackId
+        selectAdaptiveAudioTrack(track)
     }
 
     fun updateSpeed(value: Float) {
@@ -380,8 +370,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         loadJob?.cancel()
         selectionJob?.cancel()
         adaptiveMode = null
-        languageWarning = null
-        pendingVideoId = null
+        languageNotice = null
         awaitingAdaptiveLanguage = false
         availableTracks = Tracks.EMPTY
         player.stop()

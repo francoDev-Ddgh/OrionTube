@@ -1,6 +1,13 @@
 package com.oriontube.app.data.stream
 
+import android.util.Log
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.player.audioTrackKey
+import com.oriontube.app.player.resolveTrackLocale
+import com.oriontube.app.player.trackDisplayName
+import com.oriontube.app.player.isOriginalTrack
+import org.schabi.newpipe.extractor.localization.Localization
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.TimeUnit
@@ -19,7 +26,8 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 /** Las URLs son temporales: resolver de nuevo al abrir cada vídeo. */
 data class VideoQuality(val id: String, val stream: Stream, val label: String, val height: Int, val combined: Boolean)
-data class AudioQuality(val id: String, val stream: Stream, val label: String, val bitrate: Int, val languageTag: String?)
+data class AudioQuality(val id: String, val stream: Stream, val label: String, val bitrate: Int,
+    val languageTag: String?, val trackId: String?, val original: Boolean)
 data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>,
     val hlsUrl: String?, val dashUrl: String?, val type: StreamType, val duration: Long)
 interface StreamSource {
@@ -28,9 +36,19 @@ interface StreamSource {
 }
 
 object NewPipeSource : StreamSource {
-    init { NewPipe.init(ExtractorDownloader()) }
+    private val downloader = ExtractorDownloader()
+    private var initializedLocale: Locale? = null
+    @Synchronized fun updateLocalization() {
+        val locale = Locale.getDefault()
+        if (initializedLocale != locale) {
+            NewPipe.init(downloader, Localization(locale.language, locale.country))
+            initializedLocale = locale
+        }
+    }
+    init { updateLocalization() }
 
     override suspend fun search(query: String): List<VideoItem> = withContext(Dispatchers.IO) {
+        updateLocalization()
         val extractor = NewPipe.getService("YouTube").getSearchExtractor(query)
         extractor.fetchPage()
         extractor.initialPage.items.filterIsInstance<StreamInfoItem>().map {
@@ -43,6 +61,7 @@ object NewPipeSource : StreamSource {
     }
 
     override suspend fun resolve(url: String): ResolvedStream = withContext(Dispatchers.IO) {
+        updateLocalization()
         val info = StreamInfo.getInfo(url)
         // En YouTube, DASH sin isUrl puede representar OTF o un directo finalizado,
         // no un archivo progresivo. Su manifiesto se crea solo al seleccionar la pista.
@@ -53,17 +72,21 @@ object NewPipeSource : StreamSource {
             DeliveryMethod.HLS -> stream.isUrl
             else -> false
         }
-        val audios = info.audioStreams.filter(::canPlay)
-            .map { audio ->
-                val bitrate = audio.averageBitrate
-                val details = listOfNotNull(
-                    if (bitrate > 0) "$bitrate kbps" else null,
-                    audio.format?.name,
-                    audio.codec?.takeIf { it.isNotBlank() },
-                    audio.audioTrackName?.takeIf { it.isNotBlank() }
-                ).joinToString(" · ")
-                AudioQuality("${audio.id}:${audio.audioTrackId ?: ""}:${audio.deliveryMethod}", audio, details.ifBlank { "Audio ${audio.id}" }, bitrate, audio.audioLocale?.toLanguageTag())
-            }.distinctBy { it.id }.sortedByDescending { it.bitrate }
+        val groups = info.audioStreams.filter(::canPlay).groupBy { audio ->
+            audioTrackKey(audio.audioTrackId, audio.audioLocale, audio.audioTrackName, audio.audioTrackType?.name)
+        }
+        val audios = groups.entries.mapIndexed { index, (key, variants) ->
+            // One menu entry per audio track; use its highest available bitrate.
+            val audio = variants.maxByOrNull { it.averageBitrate }!!
+            val locale = variants.firstNotNullOfOrNull { resolveTrackLocale(it.audioLocale, it.audioTrackId) }
+            val name = variants.firstNotNullOfOrNull { it.audioTrackName?.takeIf(String::isNotBlank) }
+            val type = variants.firstNotNullOfOrNull { it.audioTrackType?.name }
+            if (locale == null && name.isNullOrBlank()) {
+                Log.d("OrionTubeAudio", "Sin nombre de pista: trackId=${audio.audioTrackId}, trackName=$name")
+            }
+            AudioQuality(key, audio, trackDisplayName(locale, name, audio.audioTrackId, type, index + 1),
+                audio.averageBitrate, locale?.toLanguageTag(), audio.audioTrackId, isOriginalTrack(type, name))
+        }.sortedWith(compareByDescending<AudioQuality> { it.original }.thenByDescending { it.bitrate })
         val separate = if (audios.isNotEmpty()) info.videoOnlyStreams else emptyList()
         val videos = (separate + info.videoStreams)
             .filter(::canPlay)

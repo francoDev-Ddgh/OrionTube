@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -79,10 +81,15 @@ fun PlayerHost(
 
     FullscreenEffect(controller.isFullscreen)
 
+    val snackbar = remember { SnackbarHostState() }
+    val notice = controller.languageNotice
+    LaunchedEffect(notice) { if (notice != null) snackbar.showSnackbar(notice.message) }
     val item = controller.current
     if (item != null) {
-        PlayerContent(item, controller, bottomInset, modifier)
-        if (controller.languageWarning != null) LanguageWarning(controller)
+        Box(Modifier.fillMaxSize()) {
+            PlayerContent(item, controller, bottomInset, modifier)
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp))
+        }
     }
 }
 

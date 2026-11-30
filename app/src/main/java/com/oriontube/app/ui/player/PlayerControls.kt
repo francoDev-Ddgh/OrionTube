@@ -473,52 +473,20 @@ internal fun LanguageDialog(controller: PlayerController, onDismiss: () -> Unit,
             if (!controller.canChooseLanguage) {
                 Text("No hay pistas de idioma seleccionables para esta fuente.")
             } else if (adaptive) {
-                val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
-                groups.forEach { group ->
-                    for (i in 0 until group.length) {
-                        if (!group.isTrackSupported(i)) continue
-                        val f = group.getTrackFormat(i)
-                        val name = languageName(f.language, f.label)
-                        val suffix = if (f.bitrate > 0) " · ${f.bitrate / 1000} kbps" else ""
-                        QualityOption(name + suffix, group.isTrackSelected(i)) {
-                            controller.chooseAdaptiveLanguage(group, i); onDismiss()
-                        }
+                controller.adaptiveAudioOptions.forEach { track ->
+                    QualityOption(track.label, track.selected) {
+                        controller.chooseAdaptiveLanguage(track); onDismiss()
                     }
                 }
             } else {
                 audios.forEach { audio ->
-                    QualityOption(languageName(audio.languageTag, null) + " · " + audio.label,
+                    QualityOption(audio.label,
                         audio.id == controller.selectedAudioId) {
                         controller.chooseLanguage(audio.id); onDismiss()
                     }
                 }
             }
         } }, confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } })
-}
-
-private fun languageName(tag: String?, label: String?): String {
-    if (!label.isNullOrBlank()) return label
-    if (tag.isNullOrBlank() || tag == "und") return "Idioma no identificado"
-    val locale = java.util.Locale.forLanguageTag(tag.replace('_', '-'))
-    return locale.getDisplayName(java.util.Locale("es")).ifBlank { tag }
-}
-
-@Composable
-internal fun LanguageWarning(controller: PlayerController) {
-    var selecting by remember(controller.current?.id) { mutableStateOf(false) }
-    val message = controller.languageWarning ?: return
-    if (selecting) {
-        LanguageDialog(controller, onDismiss = { selecting = false }, onBack = { selecting = false })
-    } else {
-        AlertDialog(onDismissRequest = {}, title = { Text("Idioma del vídeo") },
-            text = { Text(message) },
-            confirmButton = { Column {
-                if (controller.warningHasEnglish) TextButton(onClick = controller::continueEnglish) { Text("Continuar en inglés") }
-                if (controller.warningCanContinueUnknown) TextButton(onClick = controller::continueUnknownLanguage) { Text("Continuar con el audio disponible") }
-                if (controller.canChooseLanguage) TextButton(onClick = { selecting = true }) { Text("Seleccionar idioma manualmente") }
-                TextButton(onClick = controller::close) { Text("Salir del vídeo") }
-            } })
-    }
 }
 
 @Composable
