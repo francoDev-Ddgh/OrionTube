@@ -1,25 +1,65 @@
 package com.oriontube.app.ui.downloads
 
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import com.oriontube.app.download.DownloadDatabase
+import com.oriontube.app.download.DownloadService
+import kotlinx.coroutines.launch
 
-/** Pantalla provisional; todavía no inicia ni administra descargas. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DownloadsScreen() {
+    val context = LocalContext.current
+    val dao = remember { DownloadDatabase.get(context).tasks() }
+    val tasks by remember { dao.observe() }.collectAsState(initial = emptyList())
+    val scope = rememberCoroutineScope()
+    var actionError by remember { mutableStateOf<String?>(null) }
+    fun action(id: String, state: String) {
+        scope.launch {
+            try {
+                dao.state(id, state)
+                DownloadService.wake(context, id)
+            } catch (e: Exception) { actionError = e.localizedMessage ?: "No se pudo actualizar la descarga." }
+        }
+    }
     Scaffold(topBar = { TopAppBar(title = { Text("Descargas") }) }) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-            Text("El administrador de descargas estará disponible próximamente.",
-                style = MaterialTheme.typography.bodyMedium)
+        LazyColumn(Modifier.padding(padding).fillMaxSize()) {
+            if (tasks.isEmpty()) item { Text("Todavía no hay descargas.", Modifier.padding(20.dp)) }
+            actionError?.let { message -> item { Text(message, Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) } }
+            items(tasks, key = { it.id }) { task ->
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Text(task.title, style = MaterialTheme.typography.titleMedium)
+                    Text(task.label, style = MaterialTheme.typography.bodySmall)
+                    val state = when (task.state) {
+                        "queued" -> "En cola"
+                        "running" -> "Descargando"
+                        "waiting" -> "Esperando conexión"
+                        "paused" -> "Pausada"
+                        "failed" -> "Error"
+                        "done" -> "Completada"
+                        else -> "Cancelando"
+                    }
+                    Text(state, style = MaterialTheme.typography.labelMedium)
+                    if (task.totalBytes > 0) {
+                        LinearProgressIndicator(progress = { (task.doneBytes.toFloat() / task.totalBytes).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
+                        Text("${task.doneBytes / 1024 / 1024} / ${task.totalBytes / 1024 / 1024} MiB", style = MaterialTheme.typography.bodySmall)
+                    }
+                    task.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    task.outputPath?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (task.state in listOf("queued", "running", "waiting")) TextButton(onClick = { action(task.id, "paused") }) { Text("Pausar") }
+                        if (task.state in listOf("paused", "failed")) TextButton(onClick = { action(task.id, "queued") }) { Text("Reanudar") }
+                        if (task.state !in listOf("done", "cancelled")) TextButton(onClick = { action(task.id, "cancelled") }) { Text("Cancelar") }
+                    }
+                    HorizontalDivider()
+                }
+            }
         }
     }
 }

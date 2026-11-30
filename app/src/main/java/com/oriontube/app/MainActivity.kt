@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.LaunchedEffect
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
+import com.oriontube.app.download.DownloadDatabase
+import com.oriontube.app.download.DownloadService
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -45,6 +49,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        lifecycleScope.launch {
+            // Recupera solo trabajos interrumpidos; las pausas explícitas permanecen pausadas.
+            if (DownloadDatabase.get(applicationContext).tasks().next() != null) {
+                try { DownloadService.wake(this@MainActivity) } catch (_: Exception) { }
+            }
+        }
         bound = bindService(Intent(this, PlaybackService::class.java).setAction(PlaybackService.LOCAL_BIND), connection, Context.BIND_AUTO_CREATE)
         setContent {
             OrionTubeTheme {

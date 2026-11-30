@@ -1,0 +1,229 @@
+package com.oriontube.app.download
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
+import android.media.MediaScannerConnection
+import android.os.Build
+import android.os.IBinder
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import kotlinx.coroutines.*
+import okhttp3.Call
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.util.concurrent.TimeUnit
+
+/** Cola persistente, una transferencia a la vez. No guarda las URLs temporales. */
+class DownloadService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val client = OkHttpClient.Builder().connectTimeout(30, TimeUnit.SECONDS).readTimeout(60, TimeUnit.SECONDS).build()
+    private val dao by lazy { DownloadDatabase.get(this).tasks() }
+    private var runner: Job? = null
+    @Volatile private var call: Call? = null
+    private var activeId: String? = null
+    private class TaskStopped : Exception()
+
+    companion object {
+        private const val CHANNEL = "orion_downloads"
+        fun wake(context: Context, interruptId: String? = null) {
+            ContextCompat.startForegroundService(context, Intent(context, DownloadService::class.java).putExtra("interrupt", interruptId))
+        }
+    }
+
+    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onCreate() {
+        super.onCreate()
+        val manager = getSystemService(NotificationManager::class.java)
+        manager.createNotificationChannel(NotificationChannel(CHANNEL, "Descargas", NotificationManager.IMPORTANCE_LOW))
+    }
+    private fun notification(text: String): Notification = NotificationCompat.Builder(this, CHANNEL)
+        .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Descargas de OrionTube")
+        .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).build()
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForeground(2101, notification("Preparando descargas"))
+        if (intent?.getStringExtra("interrupt") == activeId && activeId != null) call?.cancel()
+        if (runner?.isActive != true) runner = scope.launch { processQueue() }
+        return START_NOT_STICKY
+    }
+    private suspend fun processQueue() {
+        while (currentCoroutineContext().isActive) {
+            val task = dao.next() ?: break
+            if (task.state == "cancelled") {
+                File(filesDir, "download-parts/${task.id}").deleteRecursively()
+                File(task.directory, ".orion-${task.id}.partial").delete()
+                dao.delete(task.id)
+                continue
+            }
+            activeId = task.id
+            try {
+                dao.state(task.id, "running")
+                getSystemService(NotificationManager::class.java).notify(2101, notification(task.title))
+                withContext(Dispatchers.IO) { runTask(task) }
+            } catch (_: TaskStopped) { /* el usuario pausó o canceló */ }
+            catch (e: CancellationException) { throw e }
+            catch (e: IOException) {
+                val current = dao.get(task.id)
+                if (current?.state == "running") {
+                    dao.state(task.id, "waiting", "Sin conexión o servidor temporalmente inaccesible. Reintentando…")
+                    delay(15_000)
+                }
+            } catch (e: Exception) {
+                if (dao.get(task.id)?.state == "running")
+                    dao.state(task.id, "failed", e.localizedMessage ?: "No se pudo completar la descarga")
+            } finally { activeId = null }
+        }
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private suspend fun ensureActiveTask(id: String) {
+        currentCoroutineContext().ensureActive()
+        if (dao.get(id)?.state != "running") throw TaskStopped()
+    }
+    private fun taskDir(id: String) = File(filesDir, "download-parts/$id").apply { mkdirs() }
+    private suspend fun runTask(task: DownloadTask) {
+        val dir = taskDir(task.id)
+        val sources = downloadSources(task.videoUrl)
+        val video = task.videoId?.let { sources.urls[it] ?: throw IllegalStateException("La calidad seleccionada ya no está disponible") }
+        val audio = task.audioId?.let { sources.urls[it] ?: throw IllegalStateException("La pista de audio seleccionada ya no está disponible") }
+        if (video != null) transfer(task, video, File(dir, "video.part"), false)
+        if (audio != null) transfer(task, audio, File(dir, "audio.part"), true)
+        ensureActiveTask(task.id)
+        val output = if (video != null && audio != null) {
+            val combined = File(dir, "joined.mp4")
+            combine(File(dir, "video.part"), File(dir, "audio.part"), combined, task.id)
+            combined
+        } else if (video != null) File(dir, "video.part") else File(dir, "audio.part")
+        ensureActiveTask(task.id)
+        val targetDir = File(task.directory)
+        if (!targetDir.isDirectory || !targetDir.canWrite()) throw IllegalStateException("No se puede escribir en la carpeta elegida")
+        val extension = if (task.mode == "audio") "m4a" else "mp4"
+        val safeName = task.title.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().take(100).ifBlank { "Descarga" }
+        var target = File(targetDir, "$safeName.$extension")
+        var suffix = 1
+        while (target.exists()) target = File(targetDir, "$safeName (${suffix++}).$extension")
+        val temp = File(targetDir, ".orion-${task.id}.partial")
+        try {
+            output.inputStream().use { input -> temp.outputStream().use { out ->
+                val buffer = ByteArray(256 * 1024)
+                while (true) {
+                    ensureActiveTask(task.id)
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    out.write(buffer, 0, count)
+                }
+                out.fd.sync()
+            } }
+            ensureActiveTask(task.id)
+            if (!temp.renameTo(target)) throw IOException("No se pudo crear el archivo final")
+            dao.complete(task.id, target.absolutePath)
+            MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), null, null)
+            dir.deleteRecursively()
+        } catch (e: Exception) { temp.delete(); throw e }
+    }
+
+    private suspend fun transfer(task: DownloadTask, url: String, file: File, audio: Boolean) {
+        val marker = File(file.path + ".done")
+        if (marker.exists() && file.exists()) return
+        var offset = file.takeIf { it.exists() }?.length() ?: 0L
+        val saved = dao.get(task.id) ?: throw CancellationException()
+        var validator = if (audio) saved.audioValidator else saved.videoValidator
+        // Sin validador fuerte no se mezclan datos de una posible versión diferente.
+        if (offset > 0 && validator == null) { file.delete(); offset = 0 }
+        val request = Request.Builder().url(url).header("Accept-Encoding", "identity")
+            .apply { if (offset > 0) { header("Range", "bytes=$offset-"); header("If-Range", validator!!) } }.build()
+        val activeCall = client.newCall(request)
+        call = activeCall
+        try {
+            activeCall.execute().use { response ->
+                ensureActiveTask(task.id)
+                if (!response.isSuccessful) throw IOException("HTTP ${response.code}")
+                if (offset > 0) {
+                    val range = response.header("Content-Range")
+                    if (response.code != 206 || range?.startsWith("bytes $offset-") != true) {
+                        file.delete(); offset = 0
+                        if (response.code == 206) throw IOException("Rango incompatible; reintentando desde cero")
+                    }
+                }
+                val etag = response.header("ETag")?.takeUnless { it.startsWith("W/") }
+                validator = etag ?: response.header("Last-Modified")
+                if (audio) dao.audioValidator(task.id, validator) else dao.videoValidator(task.id, validator)
+                val body = response.body ?: throw IOException("Respuesta vacía")
+                val total = body.contentLength().takeIf { it >= 0 }?.plus(offset) ?: 0L
+                RandomAccessFile(file, "rw").use { out ->
+                    if (offset == 0L) out.setLength(0)
+                    out.seek(offset)
+                    body.byteStream().use { input ->
+                        val buf = ByteArray(128 * 1024)
+                        var checkpoint = offset
+                        while (true) {
+                            ensureActiveTask(task.id)
+                            val n = input.read(buf)
+                            if (n < 0) break
+                            out.write(buf, 0, n)
+                            offset += n
+                            if (offset - checkpoint >= 1024 * 1024) {
+                                dao.progress(task.id, offset, total); checkpoint = offset
+                            }
+                        }
+                        out.fd.sync()
+                    }
+                }
+                if (total > 0 && offset != total) throw IOException("Descarga incompleta")
+                dao.progress(task.id, offset, total)
+                marker.writeText("ok")
+            }
+        } finally { call = null }
+    }
+
+    private suspend fun combine(video: File, audio: File, out: File, id: String) {
+        val extractors = listOf(MediaExtractor(), MediaExtractor())
+        var muxer: MediaMuxer? = null
+        var started = false
+        try {
+            extractors[0].setDataSource(video.absolutePath); extractors[1].setDataSource(audio.absolutePath)
+            muxer = MediaMuxer(out.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            val indices = extractors.mapIndexed { source, extractor ->
+                val type = if (source == 0) "video/" else "audio/"
+                val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith(type) == true }
+                    ?: throw IllegalStateException("No se encontró una pista $type compatible")
+                extractor.selectTrack(track)
+                muxer.addTrack(extractor.getTrackFormat(track))
+            }
+            muxer.start(); started = true
+            val buffer = ByteBuffer.allocate(16 * 1024 * 1024)
+            val info = MediaCodec.BufferInfo()
+            extractors.forEachIndexed { index, extractor ->
+                while (true) {
+                    ensureActiveTask(id)
+                    buffer.clear()
+                    val n = extractor.readSampleData(buffer, 0)
+                    if (n < 0) break
+                    info.set(0, n, extractor.sampleTime, if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+                    muxer.writeSampleData(indices[index], buffer, info)
+                    extractor.advance()
+                }
+            }
+            muxer.stop(); started = false
+        } finally {
+            if (started) try { muxer?.stop() } catch (_: Exception) {}
+            muxer?.release()
+            extractors.forEach { it.release() }
+        }
+    }
+    override fun onDestroy() { call?.cancel(); scope.cancel(); super.onDestroy() }
+    override fun onTimeout(startId: Int, fgsType: Int) { call?.cancel(); scope.cancel(); stopSelf() }
+}

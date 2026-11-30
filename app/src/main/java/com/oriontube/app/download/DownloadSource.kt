@@ -1,0 +1,36 @@
+package com.oriontube.app.download
+
+import com.oriontube.app.data.stream.NewPipeSource
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.schabi.newpipe.extractor.MediaFormat
+import org.schabi.newpipe.extractor.stream.DeliveryMethod
+import org.schabi.newpipe.extractor.stream.StreamInfo
+
+data class DownloadChoice(val videoId: String?, val audioId: String?, val label: String, val mode: String)
+data class DownloadSources(val choices: List<DownloadChoice>, val urls: Map<String, String>)
+
+/** Primera versión: MP4/M4A progresivos. No se afirma que DASH/HLS sean descargables. */
+suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatchers.IO) {
+    NewPipeSource.updateLocalization()
+    val info = StreamInfo.getInfo(url)
+    val audios = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.format == MediaFormat.M4A }
+    val videos = (info.videoStreams + info.videoOnlyStreams).filter {
+        it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP && it.format == MediaFormat.MPEG_4
+    }
+    val urls = (videos + audios).associate { it.id to it.content }
+    val bestAudio = audios.maxByOrNull { it.averageBitrate }
+    val choices = mutableListOf<DownloadChoice>()
+    for (v in videos) {
+        if (!v.isVideoOnly || bestAudio != null) {
+            choices += DownloadChoice(v.id, if (v.isVideoOnly) bestAudio?.id else null,
+                "${v.resolution ?: "Vídeo"} · MP4${if (v.isVideoOnly) " + audio" else " · audio incluido"}", "video")
+        }
+    }
+    audios.forEachIndexed { index, a ->
+        val language = a.audioLocale?.getDisplayName(java.util.Locale.getDefault())
+            ?: a.audioTrackName ?: "Pista ${index + 1}"
+        choices += DownloadChoice(null, a.id, "$language · M4A · ${a.averageBitrate} kbps", "audio")
+    }
+    DownloadSources(choices.distinctBy { Triple(it.videoId, it.audioId, it.mode) }, urls)
+}

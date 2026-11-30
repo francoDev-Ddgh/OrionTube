@@ -72,6 +72,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import com.oriontube.app.player.PlayerController
+import com.oriontube.app.ui.downloads.DownloadDialog
 import com.oriontube.app.ui.components.ChannelAvatar
 import com.oriontube.app.ui.components.VideoCard
 
@@ -83,6 +84,8 @@ fun PlayerDetails(
     modifier: Modifier = Modifier,
 ) {
     var titleExpanded by remember(item.id) { mutableStateOf(false) }
+    var showDownload by remember(item.id) { mutableStateOf(false) }
+    if (showDownload) DownloadDialog(item) { showDownload = false }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val feedDao = remember(context.applicationContext) { FeedDatabase.get(context).feed() }
@@ -252,7 +255,7 @@ fun PlayerDetails(
                     if (controller.isAudioOnly) controller.updateAudioOnly(false)
                     else (context as? MainActivity)?.playAudioInBackground()
                 }
-                ActionPill(Icons.Outlined.Download, stringResource(R.string.player_download))
+                ActionPill(Icons.Outlined.Download, stringResource(R.string.player_download)) { showDownload = true }
                 ActionPill(Icons.Outlined.BookmarkBorder, stringResource(R.string.player_save))
             }
         }
