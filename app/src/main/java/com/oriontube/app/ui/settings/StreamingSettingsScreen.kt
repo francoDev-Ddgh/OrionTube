@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.player.StreamingPreferences
+import com.oriontube.app.ui.components.MenuChoice
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -45,7 +46,7 @@ fun StreamingSettingsScreen(onBack: () -> Unit) {
                 modifier = Modifier.clickable { dialog = false })
             ListItem(headlineContent = { Text("Calidad en Picture-in-Picture") }, supportingContent = { Text("Hasta ${pip}p") },
                 modifier = Modifier.clickable { dialog = true })
-            Text("Se elige la calidad más alta disponible que no supere el límite. Si no hay una compatible, continúa solo el audio. El idioma y la calidad del audio no cambian.", modifier = Modifier.padding(16.dp))
+            Text("Se elige la calidad más alta disponible que no supere el límite. Si no hay una compatible, continúa solo el audio. La calidad elegida manualmente en un vídeo tiene prioridad. El idioma y la calidad del audio no cambian.", modifier = Modifier.padding(16.dp))
         }
     }
     val selected = dialog
@@ -53,13 +54,11 @@ fun StreamingSettingsScreen(onBack: () -> Unit) {
         title = { Text(if (selected) "Calidad en PiP" else "Calidad en la aplicación") },
         text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
             StreamingPreferences.qualities.forEach { height ->
-                ListItem(headlineContent = { Text("${height}p") },
-                    leadingContent = { RadioButton(selected = height == (if (selected) pip else normal), onClick = null) },
-                    modifier = Modifier.clickable {
-                        settings.save(selected, height)
-                        if (selected) pip = height else normal = height
-                        dialog = null
-                    })
+                MenuChoice("${height}p", height == (if (selected) pip else normal)) {
+                    settings.save(selected, height)
+                    if (selected) pip = height else normal = height
+                    dialog = null
+                }
             }
         } }, confirmButton = { TextButton(onClick = { dialog = null }) { Text("Cancelar") } })
 }

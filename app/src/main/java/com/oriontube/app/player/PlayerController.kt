@@ -15,6 +15,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.datasource.HttpDataSource
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.common.AudioAttributes
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -54,6 +56,8 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     private val preferences = StreamingPreferences(context)
     private var inPip = false
     private var automaticAdaptiveQuality = true
+    var manualVideoQuality by mutableStateOf(false)
+        private set
     var isAudioOnly by mutableStateOf(false)
         private set
     var qualityUnavailable by mutableStateOf(false)
@@ -70,10 +74,21 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(httpFactory))
         .setTrackSelector(selector)
+        .setLoadControl(DefaultLoadControl.Builder()
+            // El objetivo de memoria se comparte entre audio y vídeo. Puede excederse
+            // temporalmente por bloques en vuelo o por el mínimo de reproducción.
+            .setTargetBufferBytes(PLAYBACK_BUFFER_TARGET_BYTES)
+            .setPrioritizeTimeOverSizeThresholds(false)
+            .setBufferDurationsMs(900_000, 900_000, 2_500, 5_000)
+            .build())
         .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .build()
     private var loadJob: Job? = null
     private var selectionJob: Job? = null
+    private var retryJob: Job? = null
+    private var retryAttempts = 0
+    var reconnecting by mutableStateOf(false)
+        private set
     private val systemLocale: Locale get() = Locale.getDefault()
     private var manualLanguageTag: String? = null
     private val targetLocale: Locale get() = manualLanguageTag?.let { Locale.forLanguageTag(it) } ?: systemLocale
@@ -137,10 +152,34 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             }
             override fun onPlayerError(e: PlaybackException) {
                 loading = false
-                error = "Error de reproducción: ${e.localizedMessage ?: "stream no disponible"}"
+                val httpStatus = generateSequence(e.cause) { it.cause }
+                    .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                if (current != null && shouldRetryPlayback(e.errorCode, httpStatus)) {
+                    reconnecting = true
+                    error = null
+                    retryJob?.cancel()
+                    val wait = retryDelayMs(retryAttempts++)
+                    retryJob = scope.launch {
+                        delay(wait)
+                        if (current != null && player.playbackState == Player.STATE_IDLE) {
+                            // prepare conserva posición, fuente y playWhenReady; una pausa del
+                            // usuario durante la desconexión no se convierte en reproducción.
+                            player.prepare()
+                        }
+                    }
+                } else {
+                    reconnecting = false
+                    error = "Error de reproducción: ${e.localizedMessage ?: "stream no disponible"}"
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY || state == Player.STATE_ENDED) loading = false
+                if (state == Player.STATE_READY) {
+                    retryJob?.cancel()
+                    retryJob = null
+                    retryAttempts = 0
+                    reconnecting = false
+                }
                 if (state == Player.STATE_READY && awaitingAdaptiveLanguage) checkAdaptiveLanguage()
             }
         })
@@ -162,9 +201,13 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     }
 
     private fun switchTo(item: VideoItem) {
+        retryJob?.cancel()
+        retryAttempts = 0
+        reconnecting = false
         loadJob?.cancel()
         selectionJob?.cancel()
         adaptiveMode = null
+        manualVideoQuality = false
         languageNotice = null
         manualLanguageTag = null
         manualTrackId = null
@@ -223,6 +266,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         val video = options.videos.firstOrNull { it.id == videoId } ?: return
         val audio = if (video.combined) null else options.audios.firstOrNull { it.id == audioId } ?: return
         selectionJob?.cancel()
+        retryJob?.cancel()
+        retryAttempts = 0
+        reconnecting = false
         loading = true
         error = null
         selectionJob = scope.launch {
@@ -254,10 +300,15 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     }
 
     fun selectVideo(id: String) {
-        if (id == selectedVideoId && adaptiveMode == null) return
         val options = streamOptions ?: return
         val video = options.videos.firstOrNull { it.id == id } ?: return
+        manualVideoQuality = true
         qualityUnavailable = false
+        if (id == selectedVideoId && adaptiveMode == null) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly).build()
+            return
+        }
         val chosen = options.audios.firstOrNull { it.id == selectedAudioId }
             ?: options.audios.firstOrNull { it.trackId != null && it.trackId == manualTrackId }
             ?: chooseDefaultAudio(options.audios)
@@ -277,6 +328,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         val url = if (mode == "HLS") options.hlsUrl else options.dashUrl
         if (url == null || (!initial && adaptiveMode == mode)) return
         selectionJob?.cancel()
+        retryJob?.cancel()
+        retryAttempts = 0
+        reconnecting = false
         val position = if (initial) 0L else player.currentPosition
         val resume = if (initial) true else player.playWhenReady
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
@@ -285,6 +339,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly).build()
         qualityUnavailable = false
         adaptiveMode = mode
+        manualVideoQuality = false
         automaticAdaptiveQuality = true
         selectedVideoId = null
         availableTracks = Tracks.EMPTY
@@ -302,7 +357,14 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     fun selectAdaptiveTrack(group: Tracks.Group, index: Int) {
         if (adaptiveMode == null || group !in player.currentTracks.groups ||
             index !in 0 until group.length || !group.isTrackSupported(index)) return
-        if (group.type == C.TRACK_TYPE_VIDEO) automaticAdaptiveQuality = false
+        if (group.type == C.TRACK_TYPE_VIDEO) {
+            automaticAdaptiveQuality = false
+            manualVideoQuality = true
+            qualityUnavailable = false
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly).build()
+        }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index)).build()
         trackSelectionVersion++
@@ -310,7 +372,10 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
 
     fun resetAdaptiveTrack(type: Int) {
         if (type == C.TRACK_TYPE_VIDEO) {
+            manualVideoQuality = false
             automaticAdaptiveQuality = true
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setMaxVideoSize(Int.MAX_VALUE, qualityLimit()).build()
             applyAdaptiveQuality(availableTracks)
             trackSelectionVersion++
             return
@@ -440,6 +505,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
 
     /** Cambios de modo o ajustes no tocan el idioma ni la pista de audio elegida. */
     private fun refreshVideoQuality() {
+        if (manualVideoQuality) return
         val options = streamOptions ?: return
         if (adaptiveMode != null) {
             automaticAdaptiveQuality = true
@@ -460,6 +526,11 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
                 .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly || qualityUnavailable).build()
         } else applySelection(video.id, selectedAudioId)
+    }
+
+    fun useDefaultVideoQuality() {
+        manualVideoQuality = false
+        refreshVideoQuality()
     }
 
     fun setPipMode(value: Boolean) {
@@ -485,6 +556,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     }
 
     fun close() {
+        retryJob?.cancel()
+        retryAttempts = 0
+        reconnecting = false
         loadJob?.cancel()
         selectionJob?.cancel()
         adaptiveMode = null
@@ -520,7 +594,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     // No hay cola de reproducción todavía.
     fun playNext() = Unit
     fun playPrevious() = seekTo(0)
-    fun release() { preferences.prefs.unregisterOnSharedPreferenceChangeListener(prefListener); loadJob?.cancel(); selectionJob?.cancel(); player.release() }
+    fun release() { preferences.prefs.unregisterOnSharedPreferenceChangeListener(prefListener); loadJob?.cancel(); selectionJob?.cancel(); retryJob?.cancel(); player.release() }
 
     // ---- Gestos de arrastre vertical (minimizar / expandir) ----
 

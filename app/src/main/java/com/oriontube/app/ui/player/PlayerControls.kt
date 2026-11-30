@@ -73,6 +73,8 @@ import com.oriontube.app.R
 import com.oriontube.app.data.VideoItem
 import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.components.formatTime
+import com.oriontube.app.ui.components.MenuChoice
+import androidx.compose.material3.ListItemDefaults
 import kotlinx.coroutines.delay
 
 private const val SKIP_MS = 10_000L
@@ -375,6 +377,10 @@ private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit, o
                 if (options == null) {
                     Text(if (controller.error != null) "No se pudieron cargar las calidades." else "Cargando calidades…")
                 } else {
+                    QualityOption("Usar preferencia general", !controller.manualVideoQuality) {
+                        controller.useDefaultVideoQuality(); onDismiss()
+                    }
+                    Spacer(Modifier.height(12.dp))
                     Text("Fuente de reproducción", style = MaterialTheme.typography.titleSmall)
                     if (options.hlsUrl != null) {
                         QualityOption("HLS adaptable", controller.adaptiveMode == "HLS") {
@@ -416,13 +422,8 @@ private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit, o
 }
 
 @Composable
-private fun QualityOption(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
-        verticalAlignment = Alignment.CenterVertically) {
-        RadioButton(selected = selected, onClick = null)
-        Text(label, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
-    }
-}
+private fun QualityOption(label: String, selected: Boolean, onClick: () -> Unit) =
+    MenuChoice(label, selected, onClick)
 
 @Composable
 private fun AdaptiveQualitySection(title: String, type: Int, tracks: Tracks, auto: Boolean,
@@ -459,7 +460,9 @@ private fun PlayerMenu(onChoose: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Opciones de reproducción") },
         text = { Column {
             listOf("calidad" to "Calidad", "idioma" to "Idioma", "velocidad" to "Velocidad de reproducción").forEach { (key, label) ->
-                ListItem(headlineContent = { Text(label) }, modifier = Modifier.clickable { onChoose(key) })
+                ListItem(headlineContent = { Text(label) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    trailingContent = { Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+                    modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable { onChoose(key) })
             }
         } }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } })
 }
@@ -491,13 +494,8 @@ internal fun LanguageDialog(controller: PlayerController, onDismiss: () -> Unit,
 }
 
 @Composable
-private fun AudioTrackOption(label: String, selected: Boolean, onClick: () -> Unit) {
-    Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
-        .padding(horizontal = 12.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-        if (selected) Icon(Icons.Filled.Check, contentDescription = "Seleccionada", tint = MaterialTheme.colorScheme.primary)
-    }
-}
+private fun AudioTrackOption(label: String, selected: Boolean, onClick: () -> Unit) =
+    MenuChoice(label, selected, onClick)
 
 @Composable
 private fun SpeedDialog(controller: PlayerController, onDismiss: () -> Unit, onBack: () -> Unit) {

@@ -60,7 +60,7 @@ fun SettingsScreen(onNavigate: (String) -> Unit) {
                         )
                     },
                     headlineContent = { Text(stringResource(entry.title)) },
-                    supportingContent = { Text(stringResource(R.string.coming_soon)) },
+                    supportingContent = if (entry.route == Routes.SETTINGS_STREAMING) null else { { Text(stringResource(R.string.coming_soon)) } },
                     trailingContent = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

@@ -25,6 +25,8 @@ fun VideoSurface(controller: PlayerController, modifier: Modifier = Modifier) {
         if (controller.qualityUnavailable && !controller.isAudioOnly) Text(
             "No hay vídeo compatible con el límite de calidad. Continúa el audio.", color = Color.White,
             modifier = Modifier.align(Alignment.Center).background(Color.Black).padding(12.dp))
+        if (controller.reconnecting) Text("Sin conexión. Reintentando…", color = Color.White,
+            modifier = Modifier.align(Alignment.BottomCenter).background(Color.Black).padding(12.dp))
         if (controller.loading) CircularProgressIndicator(Modifier.align(Alignment.Center))
         controller.error?.let { Text("$it\nToca reproducir para reintentar.", color = Color.White,
             modifier = Modifier.align(Alignment.Center).background(Color.Black).padding(12.dp)) }
