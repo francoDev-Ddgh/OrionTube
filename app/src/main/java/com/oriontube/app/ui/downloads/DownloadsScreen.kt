@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.download.DownloadDatabase
 import com.oriontube.app.download.DownloadService
+import com.oriontube.app.download.downloadPercent
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -45,10 +46,21 @@ fun DownloadsScreen() {
                         else -> "Cancelando"
                     }
                     Text(state, style = MaterialTheme.typography.labelMedium)
-                    if (task.totalBytes > 0) {
-                        LinearProgressIndicator(progress = { (task.doneBytes.toFloat() / task.totalBytes).coerceIn(0f, 1f) }, modifier = Modifier.fillMaxWidth())
-                        Text("Pista actual: ${task.doneBytes / 1024 / 1024} / ${task.totalBytes / 1024 / 1024} MiB", style = MaterialTheme.typography.bodySmall)
+                    val percent = downloadPercent(task.doneBytes, task.totalBytes, task.state == "done")
+                    if (percent == null && task.doneBytes > 0) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                    } else {
+                        LinearProgressIndicator(progress = { (percent ?: 0) / 100f }, modifier = Modifier.fillMaxWidth())
                     }
+                    val multipleTracks = task.videoId != null && task.audioId != null
+                    val prefix = if (multipleTracks) "Pista actual: " else ""
+                    val progressText = when {
+                        task.state == "done" -> "100%"
+                        percent != null -> "$prefix$percent% · ${task.doneBytes / 1024 / 1024} / ${task.totalBytes / 1024 / 1024} MiB"
+                        task.doneBytes == 0L -> "${prefix}0% · Calculando tamaño…"
+                        else -> "$prefix${task.doneBytes / 1024 / 1024} MiB · Tamaño desconocido"
+                    }
+                    Text(progressText, style = MaterialTheme.typography.bodySmall)
                     task.message?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     task.outputPath?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {

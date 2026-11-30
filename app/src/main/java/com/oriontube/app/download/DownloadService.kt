@@ -13,6 +13,7 @@ import android.media.MediaMuxer
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.*
@@ -103,11 +104,13 @@ class DownloadService : Service() {
         if (audio != null) transfer(task, audio, File(dir, "audio.part"), true)
         ensureActiveTask(task.id)
         val output = if (video != null && audio != null) {
+            dao.message(task.id, "Uniendo vídeo y audio…")
             val combined = File(dir, "joined.mp4")
             combine(File(dir, "video.part"), File(dir, "audio.part"), combined, task.id)
             combined
         } else if (video != null) File(dir, "video.part") else File(dir, "audio.part")
         ensureActiveTask(task.id)
+        dao.message(task.id, "Guardando archivo…")
         val targetDir = File(task.directory)
         if (!targetDir.isDirectory || !targetDir.canWrite()) throw IllegalStateException("No se puede escribir en la carpeta elegida")
         val extension = if (task.mode == "audio") "m4a" else "mp4"
@@ -182,37 +185,45 @@ class DownloadService : Service() {
                 if (audio) dao.audioValidator(task.id, validator) else dao.videoValidator(task.id, validator)
                 val body = response.body ?: throw IOException("Respuesta vacía")
                 val total = body.contentLength().takeIf { it >= 0 }?.plus(offset) ?: 0L
+                publishProgress(task, audio, offset, total)
                 RandomAccessFile(file, "rw").use { out ->
                     if (offset == 0L) out.setLength(0)
                     out.seek(offset)
                     body.byteStream().use { input ->
                         val buf = ByteArray(128 * 1024)
-                        var checkpoint = offset
+                        var lastUpdateMs = SystemClock.elapsedRealtime()
                         while (true) {
                             ensureActiveTask(task.id)
                             val n = input.read(buf)
                             if (n < 0) break
                             out.write(buf, 0, n)
                             offset += n
-                            if (offset - checkpoint >= 1024 * 1024) {
-                                dao.progress(task.id, offset, total)
-                                val progress = if (total > 0) ((offset * 100 / total).coerceIn(0, 100)).toInt() else 0
-                                getSystemService(NotificationManager::class.java).notify(2101,
-                                    NotificationCompat.Builder(this@DownloadService, CHANNEL)
-                                        .setSmallIcon(android.R.drawable.stat_sys_download)
-                                        .setContentTitle(task.title).setContentText(if (audio) "Descargando audio" else "Descargando vídeo")
-                                        .setProgress(100, progress, total <= 0).setOngoing(true).setOnlyAlertOnce(true).build())
-                                checkpoint = offset
+                            val now = SystemClock.elapsedRealtime()
+                            if (now - lastUpdateMs >= 200) {
+                                publishProgress(task, audio, offset, total)
+                                lastUpdateMs = now
                             }
                         }
                         out.fd.sync()
                     }
                 }
                 if (total > 0 && offset != total) throw IOException("Descarga incompleta")
-                dao.progress(task.id, offset, total)
+                publishProgress(task, audio, offset, total)
                 marker.writeText("ok")
             }
         } finally { call = null }
+    }
+
+    private suspend fun publishProgress(task: DownloadTask, audio: Boolean, done: Long, total: Long) {
+        dao.progress(task.id, done, total)
+        val progress = downloadPercent(done, total) ?: 0
+        getSystemService(NotificationManager::class.java).notify(2101,
+            NotificationCompat.Builder(this, CHANNEL)
+                .setSmallIcon(android.R.drawable.stat_sys_download)
+                .setContentTitle(task.title).setContentText(
+                    (if (audio) "Descargando audio" else "Descargando vídeo") +
+                        if (total > 0) " · $progress%" else " · Calculando tamaño…")
+                .setProgress(100, progress, total <= 0).setOngoing(true).setOnlyAlertOnce(true).build())
     }
 
     private suspend fun combine(video: File, audio: File, out: File, id: String) {

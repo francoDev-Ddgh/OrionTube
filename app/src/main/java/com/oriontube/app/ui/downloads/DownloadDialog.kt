@@ -8,6 +8,8 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.PowerManager
+import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -38,6 +40,8 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
     val defaultFolder = remember { File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS), "OrionTube").absolutePath }
     var folder by remember { mutableStateOf(prefs.getString("folder", defaultFolder) ?: defaultFolder) }
     var browse by remember { mutableStateOf(false) }
+    var batteryPrompt by remember { mutableStateOf(false) }
+    var starting by remember { mutableStateOf(false) }
     var choices by remember(item.id) { mutableStateOf<List<DownloadChoice>>(emptyList()) }
     var selected by remember(item.id) { mutableStateOf<DownloadChoice?>(null) }
     var mode by remember { mutableStateOf("video") }
@@ -61,7 +65,40 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
     }
     LaunchedEffect(choices, mode) { selected = choices.firstOrNull { it.mode == mode } }
     LaunchedEffect(selected) { selectedAudio = selected?.audioId }
-    if (browse) FolderPicker(folder, onDismiss = { browse = false }, onChoose = {
+    fun startDownload(requestBatteryExemption: Boolean) {
+        val choice = selected ?: return
+        if (starting) return
+        starting = true
+        scope.launch {
+            try {
+                val directory = File(folder)
+                if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("No se pudo crear la carpeta")
+                if (!directory.isDirectory || !directory.canWrite()) throw IllegalStateException("No se puede escribir en esta carpeta")
+                val task = DownloadTask(UUID.randomUUID().toString(), item.id, item.title, folder, choice.mode,
+                    choice.videoId, if (choice.mode == "video" && choice.audioId != null) (selectedAudio ?: choice.audioId) else choice.audioId, choice.label)
+                DownloadDatabase.get(context).tasks().insert(task)
+                DownloadService.wake(context)
+                if (batteryPrompt) prefs.edit().putBoolean("battery_prompt_asked", true).apply()
+                if (requestBatteryExemption) {
+                    try {
+                        context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                            Uri.parse("package:${context.packageName}")))
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "No se pudo abrir el ajuste de batería. La descarga continuará igualmente.", Toast.LENGTH_LONG).show()
+                    }
+                }
+                dismiss()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = e.localizedMessage ?: "No se pudo iniciar la descarga"; batteryPrompt = false }
+            finally { starting = false }
+        }
+    }
+    if (batteryPrompt) AlertDialog(onDismissRequest = { batteryPrompt = false },
+        title = { Text("Permitir descargas en segundo plano") },
+        text = { Text("Puedes quitar la optimización de batería para reducir las interrupciones de las descargas. Es opcional: si no lo permites, la descarga también comenzará, aunque Android podría pausarla.") },
+        confirmButton = { TextButton(enabled = !starting, onClick = { startDownload(true) }) { Text("Solicitar") } },
+        dismissButton = { TextButton(enabled = !starting, onClick = { startDownload(false) }) { Text("Ahora no") } })
+    else if (browse) FolderPicker(folder, onDismiss = { browse = false }, onChoose = {
         folder = it; prefs.edit().putString("folder", it).apply(); browse = false
     })
     else AlertDialog(onDismissRequest = dismiss, title = { Text("Descargar") }, text = {
@@ -99,20 +136,11 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
             }
         }
     }, confirmButton = {
-        TextButton(enabled = selected != null && permission, onClick = {
-            val choice = selected ?: return@TextButton
-            scope.launch {
-                try {
-                    val directory = File(folder)
-                    if (!directory.exists() && !directory.mkdirs()) throw IllegalStateException("No se pudo crear la carpeta")
-                    if (!directory.isDirectory || !directory.canWrite()) throw IllegalStateException("No se puede escribir en esta carpeta")
-                    val task = DownloadTask(UUID.randomUUID().toString(), item.id, item.title, folder, choice.mode,
-                        choice.videoId, if (choice.mode == "video" && choice.audioId != null) (selectedAudio ?: choice.audioId) else choice.audioId, choice.label)
-                    DownloadDatabase.get(context).tasks().insert(task)
-                    DownloadService.wake(context)
-                    dismiss()
-                } catch (e: Exception) { error = e.localizedMessage ?: "No se pudo iniciar la descarga" }
-            }
+        TextButton(enabled = selected != null && permission && !starting, onClick = {
+            val power = context.getSystemService(PowerManager::class.java)
+            if (!prefs.getBoolean("battery_prompt_asked", false) && !power.isIgnoringBatteryOptimizations(context.packageName))
+                batteryPrompt = true
+            else startDownload(false)
         }) { Text("Descargar") }
     }, dismissButton = { TextButton(onClick = dismiss) { Text("Cancelar") } })
 }
