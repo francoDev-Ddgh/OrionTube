@@ -107,6 +107,24 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     var durationMs by mutableLongStateOf(0L)
         private set
 
+
+    var current by mutableStateOf<VideoItem?>(null)
+        private set
+
+    var isPlaying by mutableStateOf(false)
+        private set
+
+    var positionMs by mutableLongStateOf(0L)
+        private set
+
+    var isFullscreen by mutableStateOf(false)
+        private set
+
+    /** 1f = reproductor expandido, 0f = mini reproductor. */
+    val progress = Animatable(1f)
+
+
+    // La corrutina puede ejecutarse inmediatamente: todos los estados deben existir primero.
     init {
         preferences.prefs.registerOnSharedPreferenceChangeListener(prefListener)
         player.addListener(object : Player.Listener {
@@ -133,22 +151,6 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
             }
         }
     }
-
-    var current by mutableStateOf<VideoItem?>(null)
-        private set
-
-    var isPlaying by mutableStateOf(false)
-        private set
-
-    var positionMs by mutableLongStateOf(0L)
-        private set
-
-    var isFullscreen by mutableStateOf(false)
-        private set
-
-    /** 1f = reproductor expandido, 0f = mini reproductor. */
-    val progress = Animatable(1f)
-
 
     fun open(item: VideoItem) {
         scope.launch {
