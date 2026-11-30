@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">OrionTube</string>
+
+    <string name="tab_home">Inicio</string>
+    <string name="tab_library">Suscripciones</string>
+    <string name="tab_settings">Configuración</string>
+
+    <string name="library_title">Suscripciones e historial</string>
+    <string name="settings_title">Configuración</string>
+
+    <string name="settings_streaming">Preferencias de streaming</string>
+    <string name="settings_download">Preferencias de descarga</string>
+    <string name="settings_cache">Preferencias de caché</string>
+    <string name="settings_modes">Modos</string>
+    <string name="settings_report">Reportar</string>
+
+    <string name="coming_soon">Próximamente</string>
+
+    <string name="search">Buscar</string>
+    <string name="search_hint">Buscar en OrionTube</string>
+    <string name="back">Atrás</string>
+    <string name="clear">Borrar</string>
+    <string name="clear_history">Borrar historial</string>
+    <string name="search_results_for">Resultados de «%1$s»</string>
+    <string name="search_history_empty">Sin búsquedas recientes</string>
+</resources>
