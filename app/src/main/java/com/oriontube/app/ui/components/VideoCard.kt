@@ -59,7 +59,7 @@ fun VideoThumbnail(item: VideoItem, modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun ChannelAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
+fun ChannelAvatar(name: String, size: Dp, modifier: Modifier = Modifier, imageUrl: String? = null) {
     Box(
         modifier
             .size(size)
@@ -72,6 +72,8 @@ fun ChannelAvatar(name: String, size: Dp, modifier: Modifier = Modifier) {
             color = MaterialTheme.colorScheme.onPrimary,
             fontWeight = FontWeight.Bold,
         )
+        if (!imageUrl.isNullOrBlank()) AsyncImage(model = imageUrl, contentDescription = null,
+            modifier = Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
     }
 }
 
@@ -87,7 +89,7 @@ fun VideoCard(item: VideoItem, onClick: () -> Unit, modifier: Modifier = Modifie
             Modifier.padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            ChannelAvatar(item.channel, 36.dp)
+            ChannelAvatar(item.channel, 36.dp, imageUrl = item.channelAvatarUrl)
             Column(Modifier.weight(1f)) {
                 Text(
                     text = item.title,

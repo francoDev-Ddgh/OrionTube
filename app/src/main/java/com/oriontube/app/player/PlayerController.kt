@@ -234,7 +234,8 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
                 val stream = NewPipeSource.resolve(item.id)
                 streamOptions = stream
                 val enriched = item.copy(channelUrl = stream.channelUrl?.takeIf { it.isNotBlank() } ?: item.channelUrl,
-                    channel = stream.channelName?.takeIf { it.isNotBlank() } ?: item.channel)
+                    channel = stream.channelName?.takeIf { it.isNotBlank() } ?: item.channel,
+                    channelAvatarUrl = stream.channelAvatarUrl ?: item.channelAvatarUrl)
                 current = enriched
                 try { feedDao.markViewed(ViewedVideo.from(enriched)) }
                 catch (e: CancellationException) { throw e }

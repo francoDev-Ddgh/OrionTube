@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
@@ -64,6 +65,12 @@ import com.oriontube.app.data.feed.FeedDatabase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.canonicalVideoUrl
+import com.oriontube.app.data.feed.ChannelSubscription
+import com.oriontube.app.data.feed.FeedSource
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.components.ChannelAvatar
 import com.oriontube.app.ui.components.VideoCard
@@ -72,6 +79,7 @@ import com.oriontube.app.ui.components.VideoCard
 fun PlayerDetails(
     item: VideoItem,
     controller: PlayerController,
+    onChannelClick: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var titleExpanded by remember(item.id) { mutableStateOf(false) }
@@ -99,7 +107,27 @@ fun PlayerDetails(
             catch (e: Exception) { Toast.makeText(context, R.string.player_rating_error, Toast.LENGTH_SHORT).show() }
         }
     }
-    val related = emptyList<VideoItem>() // Recomendaciones reales pendientes.
+    val history by remember(feedDao) { feedDao.observeHistory() }.collectAsState(initial = emptyList())
+    val subscriptions by remember(feedDao) { feedDao.observeSubscriptions() }.collectAsState(initial = emptyList())
+    val ratings by remember(dao) { dao.observeAll() }.collectAsState(initial = emptyList())
+    val liked = ratings.filter { it.rating == 1 }.map { canonicalVideoUrl(it.videoUrl) }.toSet()
+    val blocked = ratings.filter { it.rating == -1 }.map { canonicalVideoUrl(it.videoUrl) }.toSet()
+    val channels = (listOfNotNull(channelUrl.takeIf { it.isNotBlank() }?.let { ChannelSubscription(it, item.channel, 0) }) +
+        subscriptions + history.filter { canonicalVideoUrl(it.videoUrl) in liked && it.channelUrl.isNotBlank() }
+            .map { ChannelSubscription(it.channelUrl, it.channelName, 0) })
+        .distinctBy { it.channelUrl }.take(4)
+    var channelResults by remember(item.id) { mutableStateOf<List<List<VideoItem>>>(emptyList()) }
+    LaunchedEffect(item.id, channels) {
+        channelResults = coroutineScope {
+            channels.map { channel -> async {
+                try { FeedSource.channelVideos(channel) }
+                catch (e: CancellationException) { throw e }
+                catch (_: Exception) { emptyList() }
+            } }.awaitAll()
+        }
+    }
+    val fromVideo = controller.streamOptions?.related.orEmpty()
+    val related = mixRecommendations(item.id, blocked, listOf(fromVideo) + channelResults)
 
     LazyColumn(
         modifier = modifier,
@@ -136,10 +164,11 @@ fun PlayerDetails(
                     .padding(horizontal = 12.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                ChannelAvatar(item.channel, 40.dp)
+                ChannelAvatar(item.channel, 40.dp, modifier = Modifier.clickable(enabled = channelUrl.isNotBlank()) { onChannelClick(channelUrl) }, imageUrl = item.channelAvatarUrl)
                 Column(
                     Modifier
                         .weight(1f)
+                        .clickable(enabled = channelUrl.isNotBlank()) { onChannelClick(channelUrl) }
                         .padding(horizontal = 12.dp),
                 ) {
                     Text(
@@ -233,26 +262,9 @@ fun PlayerDetails(
                 color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 16.dp))
         }
 
-        // Comentarios (próximamente)
-        item {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant)
-                    .padding(12.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.player_comments),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    text = stringResource(R.string.coming_soon),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        item { ReadOnlyComments(item.id) }
+        if (related.isNotEmpty()) item {
+            Text("Para seguir viendo", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(16.dp))
         }
 
         // Relacionados

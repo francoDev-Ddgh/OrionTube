@@ -14,6 +14,7 @@ data class VideoItem(
     val channelUrl: String? = null,
     val viewCount: Long = -1,
     val publishedAt: Long = 0,
+    val channelAvatarUrl: String? = null,
 )
 
 /** Datos de ejemplo. Se reemplazan por los resultados reales de NewPipe Extractor. */

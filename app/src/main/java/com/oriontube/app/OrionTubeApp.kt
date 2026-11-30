@@ -1,5 +1,6 @@
 package com.oriontube.app
 
+import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.layout.Box
@@ -36,6 +37,7 @@ import com.oriontube.app.navigation.Routes
 import com.oriontube.app.navigation.bottomTabForRoute
 import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.home.HomeScreen
+import com.oriontube.app.ui.channel.ChannelScreen
 import com.oriontube.app.ui.library.LibraryScreen
 import com.oriontube.app.ui.player.MiniPlayerHeight
 import com.oriontube.app.ui.player.PlayerHost
@@ -134,6 +136,11 @@ fun OrionTubeApp(player: PlayerController) {
                     SettingsScreen(onNavigate = { route -> navController.navigate(route) })
                 }
 
+                composable(Routes.CHANNEL) { entry ->
+                    val url = entry.arguments?.getString("channelUrl").orEmpty()
+                    ChannelScreen(url = url, onBack = { navController.popBackStack() }, onVideoClick = player::open)
+                }
+
                 composable(Routes.SEARCH) {
                     SearchScreen(onBack = { navController.popBackStack() }, onVideoClick = player::open)
                 }
@@ -160,6 +167,9 @@ fun OrionTubeApp(player: PlayerController) {
         }
 
         // Va después del Scaffold: se dibuja encima y su botón Atrás tiene prioridad.
-        PlayerHost(controller = player, bottomInset = playerBottomInset)
+        PlayerHost(controller = player, bottomInset = playerBottomInset, onChannelClick = { url ->
+            player.minimize()
+            navController.navigate("channel/${Uri.encode(url)}")
+        })
     }
 }

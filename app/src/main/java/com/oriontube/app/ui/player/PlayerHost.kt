@@ -72,6 +72,7 @@ fun PlayerHost(
     controller: PlayerController,
     bottomInset: Dp,
     modifier: Modifier = Modifier,
+    onChannelClick: (String) -> Unit,
 ) {
     val expanded by remember { derivedStateOf { controller.progress.value > 0.5f } }
 
@@ -87,7 +88,7 @@ fun PlayerHost(
     val item = controller.current
     if (item != null) {
         Box(Modifier.fillMaxSize()) {
-            PlayerContent(item, controller, bottomInset, modifier)
+            PlayerContent(item, controller, bottomInset, modifier, onChannelClick)
             SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = bottomInset + 16.dp))
         }
     }
@@ -99,6 +100,7 @@ private fun PlayerContent(
     controller: PlayerController,
     bottomInset: Dp,
     modifier: Modifier,
+    onChannelClick: (String) -> Unit,
 ) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
@@ -160,6 +162,7 @@ private fun PlayerContent(
                     PlayerDetails(
                         item = item,
                         controller = controller,
+                        onChannelClick = onChannelClick,
                         modifier = Modifier
                             .fillMaxSize()
                             .padding(top = headerDp)

@@ -8,6 +8,7 @@ object Routes {
 
     // Búsqueda comparte la barra inferior con las pestañas principales
     const val SEARCH = "search"
+    const val CHANNEL = "channel/{channelUrl}"
 
     // Subpantallas de Configuración
     const val SETTINGS_STREAMING = "settings/streaming"

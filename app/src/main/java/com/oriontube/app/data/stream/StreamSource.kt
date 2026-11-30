@@ -31,7 +31,8 @@ data class AudioQuality(val id: String, val stream: Stream, val label: String, v
     val languageTag: String?, val trackId: String?, val original: Boolean)
 data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>,
     val hlsUrl: String?, val dashUrl: String?, val type: StreamType, val duration: Long,
-    val channelUrl: String?, val channelName: String?)
+    val channelUrl: String?, val channelName: String?,
+    val channelAvatarUrl: String?, val related: List<VideoItem>)
 interface StreamSource {
     suspend fun search(query: String): List<VideoItem>
     suspend fun resolve(url: String): ResolvedStream
@@ -98,7 +99,8 @@ object NewPipeSource : StreamSource {
         val dash = info.dashMpdUrl?.takeIf { it.isNotBlank() }
         if (videos.isEmpty() && hls == null && dash == null) error("No se encontró un stream compatible para este vídeo")
         ResolvedStream(videos, audios, hls, dash, info.streamType, info.duration,
-            info.uploaderUrl, info.uploaderName)
+            info.uploaderUrl, info.uploaderName, info.uploaderAvatars.firstOrNull()?.url,
+            info.relatedItems.filterIsInstance<StreamInfoItem>().map { it.toVideoItem() })
     }
 }
 
@@ -132,4 +134,5 @@ fun StreamInfoItem.toVideoItem(fallbackChannelUrl: String? = null, fallbackChann
         published = textualUploadDate ?: "", durationMs = duration.coerceAtLeast(0) * 1000,
         colorA = 0xFF1A73E8, colorB = 0xFF0B2A57,
         thumbnailUrl = thumbnails.firstOrNull()?.url, channelUrl = uploaderUrl?.takeIf { it.isNotBlank() } ?: fallbackChannelUrl,
-        viewCount = viewCount, publishedAt = uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli() ?: 0)
+        viewCount = viewCount, publishedAt = uploadDate?.offsetDateTime()?.toInstant()?.toEpochMilli() ?: 0,
+        channelAvatarUrl = uploaderAvatars.firstOrNull()?.url)
