@@ -15,6 +15,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.C
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.common.AudioAttributes
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -48,11 +50,26 @@ import kotlinx.coroutines.launch
 @Stable
 class PlayerController(private val scope: CoroutineScope, context: Context) {
     private val feedDao = FeedDatabase.get(context).feed()
+    private val preferences = StreamingPreferences(context)
+    private var inPip = false
+    private var automaticAdaptiveQuality = true
+    var isAudioOnly by mutableStateOf(false)
+        private set
+    var qualityUnavailable by mutableStateOf(false)
+        private set
+    private val selector = DefaultTrackSelector(context).apply {
+        setParameters(buildUponParameters().setExceedVideoConstraintsIfNecessary(false))
+    }
+    private val prefListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if ((inPip && key == "pip_height") || (!inPip && key == "normal_height")) refreshVideoQuality()
+    }
     private val httpFactory = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(30_000)
         .setReadTimeoutMs(60_000)
     val player: ExoPlayer = ExoPlayer.Builder(context.applicationContext)
         .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(httpFactory))
+        .setTrackSelector(selector)
+        .setAudioAttributes(AudioAttributes.DEFAULT, true)
         .build()
     private var loadJob: Job? = null
     private var selectionJob: Job? = null
@@ -91,10 +108,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         private set
 
     init {
+        preferences.prefs.registerOnSharedPreferenceChangeListener(prefListener)
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(value: Boolean) { isPlaying = value }
             override fun onTracksChanged(tracks: Tracks) {
                 availableTracks = tracks
+                if (adaptiveMode != null && automaticAdaptiveQuality) applyAdaptiveQuality(tracks)
                 if (awaitingAdaptiveLanguage && tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO }) checkAdaptiveLanguage()
             }
             override fun onPlayerError(e: PlaybackException) {
@@ -159,6 +178,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         streamOptions = null
         selectedVideoId = null
         selectedAudioId = null
+        qualityUnavailable = false
         positionMs = 0L
         durationMs = item.durationMs
         loading = true
@@ -174,9 +194,10 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
                 catch (e: CancellationException) { throw e }
                 catch (e: Exception) { Log.w("OrionTubeFeed", "No se pudo guardar el historial", e) }
                 // Preferir hasta 720p. No se anuncia como adaptación automática.
-                val candidates = stream.videos.filter { !it.combined }.ifEmpty { stream.videos }
-                val video = candidates.filter { it.height in 1..720 }.maxByOrNull { it.height }
-                    ?: candidates.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
+                val candidates = stream.videos.filter { !it.combined && stream.audios.isNotEmpty() }.ifEmpty { stream.videos.filter { it.combined } }
+                val allowed = candidates.filter { resolutionOf(it) in 1..qualityLimit() }
+                qualityUnavailable = candidates.isNotEmpty() && allowed.isEmpty()
+                val video = allowed.maxByOrNull { resolutionOf(it) } ?: candidates.minByOrNull { resolutionOf(it).let { h -> if (h > 0) h else Int.MAX_VALUE } }
                 if (video != null) {
                     val audios = if (video.combined) emptyList() else stream.audios
                     val best = chooseDefaultAudio(audios)
@@ -210,7 +231,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
                 val position = if (initial) 0L else player.currentPosition
                 val resume = resumeOverride ?: if (initial) true else player.playWhenReady
                 player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+                    .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+                    .setMaxVideoSize(Int.MAX_VALUE, Int.MAX_VALUE)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly || qualityUnavailable).build()
                 adaptiveMode = null
                 selectedVideoId = video.id
                 selectedAudioId = audioId
@@ -230,6 +253,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         if (id == selectedVideoId && adaptiveMode == null) return
         val options = streamOptions ?: return
         val video = options.videos.firstOrNull { it.id == id } ?: return
+        qualityUnavailable = false
         val chosen = options.audios.firstOrNull { it.id == selectedAudioId }
             ?: options.audios.firstOrNull { it.trackId != null && it.trackId == manualTrackId }
             ?: chooseDefaultAudio(options.audios)
@@ -252,8 +276,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         val position = if (initial) 0L else player.currentPosition
         val resume = if (initial) true else player.playWhenReady
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-            .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO).build()
+            .clearOverridesOfType(C.TRACK_TYPE_VIDEO).clearOverridesOfType(C.TRACK_TYPE_AUDIO)
+            .setMaxVideoSize(Int.MAX_VALUE, qualityLimit())
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly).build()
+        qualityUnavailable = false
         adaptiveMode = mode
+        automaticAdaptiveQuality = true
         selectedVideoId = null
         availableTracks = Tracks.EMPTY
         loading = true
@@ -270,18 +298,26 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     fun selectAdaptiveTrack(group: Tracks.Group, index: Int) {
         if (adaptiveMode == null || group !in player.currentTracks.groups ||
             index !in 0 until group.length || !group.isTrackSupported(index)) return
+        if (group.type == C.TRACK_TYPE_VIDEO) automaticAdaptiveQuality = false
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index)).build()
         trackSelectionVersion++
     }
 
     fun resetAdaptiveTrack(type: Int) {
+        if (type == C.TRACK_TYPE_VIDEO) {
+            automaticAdaptiveQuality = true
+            applyAdaptiveQuality(availableTracks)
+            trackSelectionVersion++
+            return
+        }
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverridesOfType(type).build()
         trackSelectionVersion++
     }
 
-    fun isAdaptiveAuto(type: Int): Boolean = player.trackSelectionParameters.overrides.values.none { it.type == type }
+    fun isAdaptiveAuto(type: Int): Boolean = if (type == C.TRACK_TYPE_VIDEO) automaticAdaptiveQuality
+        else player.trackSelectionParameters.overrides.values.none { it.type == type }
 
     private fun notifyMissing(name: String?, known: Boolean) {
         if (warnedForVideo || manualChoice) return
@@ -367,6 +403,72 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         player.setPlaybackSpeed(speed)
     }
 
+    private fun qualityLimit(): Int = if (inPip) preferences.pip else preferences.normal
+
+    private fun resolutionOf(video: com.oriontube.app.data.stream.VideoQuality): Int =
+        Regex("(\\d{3,4})p").find(video.label)?.groupValues?.get(1)?.toIntOrNull()
+            ?: video.height
+
+    private fun applyAdaptiveQuality(tracks: Tracks) {
+        val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+        if (groups.isEmpty()) return
+        val eligible = groups.flatMap { group -> (0 until group.length).mapNotNull { index ->
+            val height = group.getTrackFormat(index).height
+            if (group.isTrackSupported(index) && height in 1..qualityLimit()) Triple(group, index, height) else null
+        } }
+        val best = eligible.maxByOrNull { it.third }
+        qualityUnavailable = best == null
+        val params = player.trackSelectionParameters
+        val disabled = isAudioOnly || qualityUnavailable
+        if (best == null) {
+            if (!params.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO))
+                player.trackSelectionParameters = params.buildUpon().clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                    .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, true).build()
+            return
+        }
+        val override = TrackSelectionOverride(best.first.mediaTrackGroup, best.second)
+        if (params.overrides[best.first.mediaTrackGroup] != override ||
+            params.disabledTrackTypes.contains(C.TRACK_TYPE_VIDEO) != disabled) {
+            player.trackSelectionParameters = params.buildUpon().setOverrideForType(override)
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, disabled).build()
+        }
+    }
+
+    /** Cambios de modo o ajustes no tocan el idioma ni la pista de audio elegida. */
+    private fun refreshVideoQuality() {
+        val options = streamOptions ?: return
+        if (adaptiveMode != null) {
+            automaticAdaptiveQuality = true
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
+                .setMaxVideoSize(Int.MAX_VALUE, qualityLimit())
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly).build()
+            applyAdaptiveQuality(availableTracks)
+            return
+        }
+        val currentVideo = options.videos.firstOrNull { it.id == selectedVideoId } ?: return
+        val candidates = options.videos.filter { it.combined == currentVideo.combined }
+        val video = candidates.filter { resolutionOf(it) in 1..qualityLimit() }.maxByOrNull { resolutionOf(it) }
+        qualityUnavailable = video == null
+        if (video == null || video.id == selectedVideoId) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, isAudioOnly || qualityUnavailable).build()
+        } else applySelection(video.id, selectedAudioId)
+    }
+
+    fun setPipMode(value: Boolean) {
+        if (inPip == value) return
+        inPip = value
+        refreshVideoQuality()
+    }
+
+    fun setAudioOnly(value: Boolean) {
+        isAudioOnly = value
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, value || qualityUnavailable).build()
+        if (!value) refreshVideoQuality()
+    }
+
     fun expand() {
         scope.launch { progress.animateTo(1f, tween(280, easing = FastOutSlowInEasing)) }
     }
@@ -383,6 +485,8 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         languageNotice = null
         awaitingAdaptiveLanguage = false
         availableTracks = Tracks.EMPTY
+        isAudioOnly = false
+        qualityUnavailable = false
         player.stop()
         player.clearMediaItems()
         streamOptions = null
@@ -410,7 +514,7 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     // No hay cola de reproducción todavía.
     fun playNext() = Unit
     fun playPrevious() = seekTo(0)
-    fun release() { loadJob?.cancel(); selectionJob?.cancel(); player.release() }
+    fun release() { preferences.prefs.unregisterOnSharedPreferenceChangeListener(prefListener); loadJob?.cancel(); selectionJob?.cancel(); player.release() }
 
     // ---- Gestos de arrastre vertical (minimizar / expandir) ----
 
@@ -446,13 +550,4 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
     private companion object {
         const val FLING = 800f
     }
-}
-
-@Composable
-fun rememberPlayerController(): PlayerController {
-    val scope = rememberCoroutineScope()
-    val context = LocalContext.current
-    val controller = remember(scope, context) { PlayerController(scope, context) }
-    DisposableEffect(controller) { onDispose { controller.release() } }
-    return controller
 }

@@ -34,7 +34,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.oriontube.app.navigation.Routes
-import com.oriontube.app.player.rememberPlayerController
+import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.home.HomeScreen
 import com.oriontube.app.ui.library.LibraryScreen
 import com.oriontube.app.ui.player.MiniPlayerHeight
@@ -64,9 +64,8 @@ private val tabs = listOf(
 private val NavigationBarHeight = 80.dp
 
 @Composable
-fun OrionTubeApp() {
+fun OrionTubeApp(player: PlayerController) {
     val navController = rememberNavController()
-    val player = rememberPlayerController()
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentDestination = backStackEntry?.destination
 

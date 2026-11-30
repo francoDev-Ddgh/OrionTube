@@ -18,9 +18,6 @@ import com.oriontube.app.ui.components.ComingSoonContent
 
 // Cada apartado es una pantalla independiente; hoy comparten plantilla "Próximamente".
 
-@Composable
-fun StreamingSettingsScreen(onBack: () -> Unit) =
-    SettingsSubScreen(R.string.settings_streaming, onBack)
 
 @Composable
 fun DownloadSettingsScreen(onBack: () -> Unit) =

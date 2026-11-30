@@ -30,6 +30,8 @@ import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Download
+import androidx.compose.material.icons.outlined.Headphones
+import com.oriontube.app.MainActivity
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
@@ -216,6 +218,10 @@ fun PlayerDetails(
                     } catch (e: ActivityNotFoundException) {
                         Toast.makeText(context, R.string.player_share_error, Toast.LENGTH_SHORT).show()
                     }
+                }
+                ActionPill(Icons.Outlined.Headphones, if (controller.isAudioOnly) "Vídeo" else "Audio") {
+                    if (controller.isAudioOnly) controller.setAudioOnly(false)
+                    else (context as? MainActivity)?.playAudioInBackground()
                 }
                 ActionPill(Icons.Outlined.Download, stringResource(R.string.player_download))
                 ActionPill(Icons.Outlined.BookmarkBorder, stringResource(R.string.player_save))
