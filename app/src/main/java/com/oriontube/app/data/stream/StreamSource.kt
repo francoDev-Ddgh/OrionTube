@@ -19,7 +19,7 @@ import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 /** Las URLs son temporales: resolver de nuevo al abrir cada vídeo. */
 data class VideoQuality(val id: String, val stream: Stream, val label: String, val height: Int, val combined: Boolean)
-data class AudioQuality(val id: String, val stream: Stream, val label: String, val bitrate: Int)
+data class AudioQuality(val id: String, val stream: Stream, val label: String, val bitrate: Int, val languageTag: String?)
 data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>,
     val hlsUrl: String?, val dashUrl: String?, val type: StreamType, val duration: Long)
 interface StreamSource {
@@ -62,7 +62,7 @@ object NewPipeSource : StreamSource {
                     audio.codec?.takeIf { it.isNotBlank() },
                     audio.audioTrackName?.takeIf { it.isNotBlank() }
                 ).joinToString(" · ")
-                AudioQuality("${audio.id}:${audio.audioTrackId ?: ""}:${audio.deliveryMethod}", audio, details.ifBlank { "Audio ${audio.id}" }, bitrate)
+                AudioQuality("${audio.id}:${audio.audioTrackId ?: ""}:${audio.deliveryMethod}", audio, details.ifBlank { "Audio ${audio.id}" }, bitrate, audio.audioLocale?.toLanguageTag())
             }.distinctBy { it.id }.sortedByDescending { it.bitrate }
         val separate = if (audios.isNotEmpty()) info.videoOnlyStreams else emptyList()
         val videos = (separate + info.videoStreams)

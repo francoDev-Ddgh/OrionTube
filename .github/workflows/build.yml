@@ -37,7 +37,7 @@ jobs:
           ORION_KEYSTORE_PASSWORD: temporary-ci-password
           ORION_KEY_ALIAS: orion-ci
           ORION_KEY_PASSWORD: temporary-ci-password
-        run: gradle --no-daemon --stacktrace assembleRelease
+        run: gradle --no-daemon --stacktrace testDebugUnitTest assembleRelease
       - name: Verify APK signature
         run: |
           BUILD_TOOLS=$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -1)

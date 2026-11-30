@@ -38,6 +38,9 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.ListItem
+import androidx.compose.foundation.clickable
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -80,7 +83,7 @@ fun PlayerControls(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(true) }
-    var qualityOpen by remember(item.id) { mutableStateOf(false) }
+    var menu by remember(item.id) { mutableStateOf<String?>(null) }
     var interactions by remember { mutableIntStateOf(0) }
     var skip by remember { mutableIntStateOf(0) }
     var skipTick by remember { mutableIntStateOf(0) }
@@ -92,8 +95,8 @@ fun PlayerControls(
     } else 0f
 
     // Oculta los controles a los 3 s mientras se reproduce.
-    LaunchedEffect(visible, playing, interactions, qualityOpen) {
-        if (visible && playing && !qualityOpen) {
+    LaunchedEffect(visible, playing, interactions, menu) {
+        if (visible && playing && menu == null) {
             delay(3_000)
             visible = false
         }
@@ -105,8 +108,11 @@ fun PlayerControls(
         }
     }
 
-    if (qualityOpen) {
-        QualityDialog(controller = controller, onDismiss = { qualityOpen = false; interactions++ })
+    when (menu) {
+        "principal" -> PlayerMenu(onChoose = { menu = it }, onDismiss = { menu = null; interactions++ })
+        "calidad" -> QualityDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
+        "idioma" -> LanguageDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
+        "velocidad" -> SpeedDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
     }
 
     Box(
@@ -158,7 +164,7 @@ fun PlayerControls(
                                     contentDescription = stringResource(R.string.player_captions),
                                 )
                             }
-                            IconButton(onClick = { qualityOpen = true; interactions++ }) {
+                            IconButton(onClick = { menu = "principal"; interactions++ }) {
                                 Icon(
                                     Icons.Filled.MoreVert,
                                     contentDescription = stringResource(R.string.player_more),
@@ -358,9 +364,8 @@ private fun SeekBar(
 }
 
 @Composable
-private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit) {
+private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit, onBack: () -> Unit) {
     val options = controller.streamOptions
-    val selectedVideo = options?.videos?.firstOrNull { it.id == controller.selectedVideoId }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Calidad de reproducción") },
@@ -388,9 +393,6 @@ private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit) {
                         Spacer(Modifier.height(8.dp))
                         AdaptiveQualitySection("Vídeo", C.TRACK_TYPE_VIDEO, tracks,
                             controller.isAdaptiveAuto(C.TRACK_TYPE_VIDEO), selectionVersion, controller, onDismiss)
-                        Spacer(Modifier.height(12.dp))
-                        AdaptiveQualitySection("Audio", C.TRACK_TYPE_AUDIO, tracks,
-                            controller.isAdaptiveAuto(C.TRACK_TYPE_AUDIO), selectionVersion, controller, onDismiss)
                     }
                     if (options.videos.isNotEmpty()) {
                         Spacer(Modifier.height(12.dp))
@@ -401,29 +403,14 @@ private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit) {
                                 onDismiss()
                             }
                         }
-                        if (controller.adaptiveMode == null) {
-                            Spacer(Modifier.height(12.dp))
-                            Text("Audio", style = MaterialTheme.typography.titleSmall)
-                            if (selectedVideo?.combined == true) {
-                                Text("El audio viene incluido en este vídeo; elige una pista de vídeo separada para cambiarlo.",
-                                    style = MaterialTheme.typography.bodySmall)
-                            } else if (options.audios.isEmpty()) {
-                                Text("No hay pistas de audio disponibles.", style = MaterialTheme.typography.bodySmall)
-                            } else {
-                                options.audios.forEach { audio ->
-                                    QualityOption(audio.label, audio.id == controller.selectedAudioId) {
-                                        controller.selectAudio(audio.id); onDismiss()
-                                    }
-                                }
-                            }
-                        }
+
                     }
                     Spacer(Modifier.height(8.dp))
                     Text("Las opciones dependen del vídeo y del dispositivo.", style = MaterialTheme.typography.bodySmall)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+        confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } },
     )
 }
 
@@ -464,4 +451,89 @@ private fun AdaptiveQualitySection(title: String, type: Int, tracks: Tracks, aut
             }
         }
     }
+}
+
+@Composable
+private fun PlayerMenu(onChoose: (String) -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Opciones de reproducción") },
+        text = { Column {
+            listOf("calidad" to "Calidad", "idioma" to "Idioma", "velocidad" to "Velocidad de reproducción").forEach { (key, label) ->
+                ListItem(headlineContent = { Text(label) }, modifier = Modifier.clickable { onChoose(key) })
+            }
+        } }, confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } })
+}
+
+@Composable
+internal fun LanguageDialog(controller: PlayerController, onDismiss: () -> Unit, onBack: () -> Unit) {
+    val adaptive = controller.adaptiveMode != null
+    val tracks = controller.availableTracks
+    val audios = controller.streamOptions?.audios.orEmpty()
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Idioma del audio") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            if (!controller.canChooseLanguage) {
+                Text("No hay pistas de idioma seleccionables para esta fuente.")
+            } else if (adaptive) {
+                val groups = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+                groups.forEach { group ->
+                    for (i in 0 until group.length) {
+                        if (!group.isTrackSupported(i)) continue
+                        val f = group.getTrackFormat(i)
+                        val name = languageName(f.language, f.label)
+                        val suffix = if (f.bitrate > 0) " · ${f.bitrate / 1000} kbps" else ""
+                        QualityOption(name + suffix, group.isTrackSelected(i)) {
+                            controller.chooseAdaptiveLanguage(group, i); onDismiss()
+                        }
+                    }
+                }
+            } else {
+                audios.forEach { audio ->
+                    QualityOption(languageName(audio.languageTag, null) + " · " + audio.label,
+                        audio.id == controller.selectedAudioId) {
+                        controller.chooseLanguage(audio.id); onDismiss()
+                    }
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } })
+}
+
+private fun languageName(tag: String?, label: String?): String {
+    if (!label.isNullOrBlank()) return label
+    if (tag.isNullOrBlank() || tag == "und") return "Idioma no identificado"
+    val locale = java.util.Locale.forLanguageTag(tag.replace('_', '-'))
+    return locale.getDisplayName(java.util.Locale("es")).ifBlank { tag }
+}
+
+@Composable
+internal fun LanguageWarning(controller: PlayerController) {
+    var selecting by remember(controller.current?.id) { mutableStateOf(false) }
+    val message = controller.languageWarning ?: return
+    if (selecting) {
+        LanguageDialog(controller, onDismiss = { selecting = false }, onBack = { selecting = false })
+    } else {
+        AlertDialog(onDismissRequest = {}, title = { Text("Idioma del vídeo") },
+            text = { Text(message) },
+            confirmButton = { Column {
+                if (controller.warningHasEnglish) TextButton(onClick = controller::continueEnglish) { Text("Continuar en inglés") }
+                if (controller.warningCanContinueUnknown) TextButton(onClick = controller::continueUnknownLanguage) { Text("Continuar con el audio disponible") }
+                if (controller.canChooseLanguage) TextButton(onClick = { selecting = true }) { Text("Seleccionar idioma manualmente") }
+                TextButton(onClick = controller::close) { Text("Salir del vídeo") }
+            } })
+    }
+}
+
+@Composable
+private fun SpeedDialog(controller: PlayerController, onDismiss: () -> Unit, onBack: () -> Unit) {
+    var speed by remember { mutableFloatStateOf(controller.speed) }
+    val presets = listOf(0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f)
+    AlertDialog(onDismissRequest = onDismiss, title = { Text("Velocidad de reproducción") },
+        text = { Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+            Text(if (speed == 1f) "Normal" else "${"%.2f".format(speed)}×")
+            Slider(value = speed, onValueChange = { speed = it; controller.setSpeed(it) },
+                valueRange = 0.25f..2f, steps = 34)
+            presets.forEach { value ->
+                QualityOption(if (value == 1f) "Normal" else "${value}×", kotlin.math.abs(speed - value) < 0.001f) {
+                    controller.setSpeed(value); onDismiss()
+                }
+            }
+        } }, confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } })
 }

@@ -82,6 +82,7 @@ fun PlayerHost(
     val item = controller.current
     if (item != null) {
         PlayerContent(item, controller, bottomInset, modifier)
+        if (controller.languageWarning != null) LanguageWarning(controller)
     }
 }
 
