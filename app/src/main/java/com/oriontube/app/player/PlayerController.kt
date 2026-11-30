@@ -16,6 +16,7 @@ import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import com.oriontube.app.data.stream.NewPipeSource
+import com.oriontube.app.data.stream.ResolvedStream
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -44,6 +45,12 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         .setMediaSourceFactory(DefaultMediaSourceFactory(context.applicationContext).setDataSourceFactory(httpFactory))
         .build()
     private var loadJob: Job? = null
+    var streamOptions by mutableStateOf<ResolvedStream?>(null)
+        private set
+    var selectedVideoId by mutableStateOf<String?>(null)
+        private set
+    var selectedAudioId by mutableStateOf<String?>(null)
+        private set
     var error by mutableStateOf<String?>(null)
         private set
     var loading by mutableStateOf(false)
@@ -100,6 +107,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         player.stop()
         player.clearMediaItems()
         current = item
+        streamOptions = null
+        selectedVideoId = null
+        selectedAudioId = null
         positionMs = 0L
         durationMs = item.durationMs
         loading = true
@@ -107,24 +117,60 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         loadJob = scope.launch {
             try {
                 val stream = NewPipeSource.resolve(item.id)
-                if (stream.audioUrl != null) {
-                    val factory = ProgressiveMediaSource.Factory(httpFactory)
-                    player.setMediaSource(MergingMediaSource(
-                        factory.createMediaSource(MediaItem.fromUri(stream.videoUrl)),
-                        factory.createMediaSource(MediaItem.fromUri(stream.audioUrl))))
-                } else {
-                    val media = MediaItem.Builder().setUri(stream.videoUrl)
-                    if (stream.hls) media.setMimeType("application/x-mpegURL")
-                    player.setMediaItem(media.build())
-                }
-                player.prepare()
-                player.play()
+                streamOptions = stream
+                // Preferir hasta 720p. No se anuncia como adaptación automática.
+                val video = stream.videos.filter { it.height in 1..720 }.maxByOrNull { it.height }
+                    ?: stream.videos.minByOrNull { if (it.height > 0) it.height else Int.MAX_VALUE }
+                selectedVideoId = video?.id
+                selectedAudioId = stream.audios.firstOrNull()?.id
+                applySelection(0L, true)
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 loading = false
                 error = "No se pudo abrir el vídeo: ${e.localizedMessage ?: "error de extracción"}"
             }
         }
+    }
+
+    private fun applySelection(position: Long, playWhenReady: Boolean) {
+        val options = streamOptions ?: return
+        val video = options.videos.firstOrNull { it.id == selectedVideoId }
+        if (video == null) {
+            val hls = options.hlsUrl ?: return
+            val media = MediaItem.Builder().setUri(hls).setMimeType("application/x-mpegURL").build()
+            player.setMediaItem(media)
+        } else if (!video.combined) {
+            val audio = options.audios.firstOrNull { it.id == selectedAudioId } ?: return
+            val factory = ProgressiveMediaSource.Factory(httpFactory)
+            player.setMediaSource(MergingMediaSource(
+                factory.createMediaSource(MediaItem.fromUri(video.url)),
+                factory.createMediaSource(MediaItem.fromUri(audio.url))))
+        } else {
+            player.setMediaItem(MediaItem.fromUri(video.url))
+        }
+        loading = true
+        error = null
+        player.prepare()
+        player.seekTo(position.coerceAtLeast(0L))
+        player.playWhenReady = playWhenReady
+    }
+
+    fun selectVideo(id: String) {
+        if (id == selectedVideoId || streamOptions?.videos?.none { it.id == id } != false) return
+        val position = player.currentPosition
+        val resume = player.playWhenReady
+        selectedVideoId = id
+        applySelection(position, resume)
+    }
+
+    fun selectAudio(id: String) {
+        val options = streamOptions ?: return
+        if (id == selectedAudioId || options.audios.none { it.id == id } ||
+            options.videos.firstOrNull { it.id == selectedVideoId }?.combined != false) return
+        val position = player.currentPosition
+        val resume = player.playWhenReady
+        selectedAudioId = id
+        applySelection(position, resume)
     }
 
     fun expand() {
@@ -140,6 +186,9 @@ class PlayerController(private val scope: CoroutineScope, context: Context) {
         loadJob?.cancel()
         player.stop()
         player.clearMediaItems()
+        streamOptions = null
+        selectedVideoId = null
+        selectedAudioId = null
         loading = false
         error = null
         isPlaying = false

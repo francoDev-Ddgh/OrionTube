@@ -16,7 +16,9 @@ import org.schabi.newpipe.extractor.stream.StreamInfo
 import org.schabi.newpipe.extractor.stream.StreamInfoItem
 
 /** Las URLs son temporales: resolver de nuevo al abrir cada vídeo. */
-data class ResolvedStream(val videoUrl: String, val audioUrl: String? = null, val hls: Boolean = false)
+data class VideoQuality(val id: String, val url: String, val label: String, val height: Int, val combined: Boolean)
+data class AudioQuality(val id: String, val url: String, val label: String, val bitrate: Int)
+data class ResolvedStream(val videos: List<VideoQuality>, val audios: List<AudioQuality>, val hlsUrl: String?)
 interface StreamSource {
     suspend fun search(query: String): List<VideoItem>
     suspend fun resolve(url: String): ResolvedStream
@@ -39,19 +41,33 @@ object NewPipeSource : StreamSource {
 
     override suspend fun resolve(url: String): ResolvedStream = withContext(Dispatchers.IO) {
         val info = StreamInfo.getInfo(url)
-        // Los streams separados permiten más calidad; limitar a 720p para un inicio razonable.
-        val video = info.videoOnlyStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .filter { it.height in 1..720 }.maxByOrNull { it.height }
-        val audio = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .maxByOrNull { it.averageBitrate }
-        val combined = info.videoStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
-            .maxByOrNull { it.height }
-        when {
-            video != null && audio != null -> ResolvedStream(video.content, audio.content)
-            combined != null -> ResolvedStream(combined.content)
-            !info.hlsUrl.isNullOrBlank() -> ResolvedStream(info.hlsUrl, hls = true)
-            else -> error("No se encontró un stream compatible para este vídeo")
-        }
+        // NewPipe puede devolver manifiestos, contenido no URL o pistas protegidas; no
+        // se presentan como archivos progresivos si no se pueden reproducir así.
+        val audios = info.audioStreams.filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .map { audio ->
+                val bitrate = audio.averageBitrate
+                val details = listOfNotNull(
+                    if (bitrate > 0) "$bitrate kbps" else null,
+                    audio.format?.name,
+                    audio.codec?.takeIf { it.isNotBlank() },
+                    audio.audioTrackName?.takeIf { it.isNotBlank() }
+                ).joinToString(" · ")
+                AudioQuality(audio.id, audio.content, details.ifBlank { "Audio ${audio.id}" }, bitrate)
+            }.distinctBy { it.id }.sortedByDescending { it.bitrate }
+        val separate = if (audios.isNotEmpty()) info.videoOnlyStreams else emptyList()
+        val videos = (separate + info.videoStreams)
+            .filter { it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP }
+            .map { video ->
+                val details = listOfNotNull(video.resolution?.takeIf { it.isNotBlank() },
+                    video.format?.name, video.codec?.takeIf { it.isNotBlank() },
+                    if (video.fps > 30) "${video.fps} fps" else null,
+                    if (!video.isVideoOnly) "audio incluido" else null).joinToString(" · ")
+                VideoQuality(video.id, video.content, details.ifBlank { "Vídeo ${video.id}" },
+                    video.height, !video.isVideoOnly)
+            }.distinctBy { it.id }.sortedByDescending { it.height }
+        val hls = info.hlsUrl?.takeIf { it.isNotBlank() }
+        if (videos.isEmpty() && hls == null) error("No se encontró un stream compatible para este vídeo")
+        ResolvedStream(videos, audios, hls)
     }
 }
 

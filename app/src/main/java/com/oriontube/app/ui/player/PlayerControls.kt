@@ -5,6 +5,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,6 +36,9 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
@@ -54,6 +61,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.oriontube.app.R
 import com.oriontube.app.data.VideoItem
@@ -70,6 +78,7 @@ fun PlayerControls(
     modifier: Modifier = Modifier,
 ) {
     var visible by remember { mutableStateOf(true) }
+    var qualityOpen by remember(item.id) { mutableStateOf(false) }
     var interactions by remember { mutableIntStateOf(0) }
     var skip by remember { mutableIntStateOf(0) }
     var skipTick by remember { mutableIntStateOf(0) }
@@ -81,8 +90,8 @@ fun PlayerControls(
     } else 0f
 
     // Oculta los controles a los 3 s mientras se reproduce.
-    LaunchedEffect(visible, playing, interactions) {
-        if (visible && playing) {
+    LaunchedEffect(visible, playing, interactions, qualityOpen) {
+        if (visible && playing && !qualityOpen) {
             delay(3_000)
             visible = false
         }
@@ -92,6 +101,10 @@ fun PlayerControls(
             delay(600)
             skip = 0
         }
+    }
+
+    if (qualityOpen) {
+        QualityDialog(controller = controller, onDismiss = { qualityOpen = false; interactions++ })
     }
 
     Box(
@@ -143,7 +156,7 @@ fun PlayerControls(
                                     contentDescription = stringResource(R.string.player_captions),
                                 )
                             }
-                            IconButton(onClick = { interactions++ }) {
+                            IconButton(onClick = { qualityOpen = true; interactions++ }) {
                                 Icon(
                                     Icons.Filled.MoreVert,
                                     contentDescription = stringResource(R.string.player_more),
@@ -339,5 +352,59 @@ private fun SeekBar(
             radius = if (dragging) 9.dp.toPx() else 6.dp.toPx(),
             center = Offset(size.width * shown, cy),
         )
+    }
+}
+
+@Composable
+private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit) {
+    val options = controller.streamOptions
+    val selectedVideo = options?.videos?.firstOrNull { it.id == controller.selectedVideoId }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Calidad de reproducción") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (options == null) {
+                    Text(if (controller.error != null) "No se pudieron cargar las calidades." else "Cargando calidades…")
+                } else if (options.videos.isEmpty()) {
+                    Text("Este stream usa HLS con calidad automática; no hay selección manual disponible.")
+                } else {
+                    Text("Vídeo", style = MaterialTheme.typography.titleSmall)
+                    options.videos.forEach { video ->
+                        QualityOption(video.label, video.id == controller.selectedVideoId) {
+                            controller.selectVideo(video.id)
+                            onDismiss()
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Text("Audio", style = MaterialTheme.typography.titleSmall)
+                    if (selectedVideo?.combined == true) {
+                        Text("El audio viene incluido en este vídeo; elige una pista de vídeo separada para cambiarlo.",
+                            style = MaterialTheme.typography.bodySmall)
+                    } else if (options.audios.isEmpty()) {
+                        Text("No hay pistas de audio disponibles.", style = MaterialTheme.typography.bodySmall)
+                    } else {
+                        options.audios.forEach { audio ->
+                            QualityOption(audio.label, audio.id == controller.selectedAudioId) {
+                                controller.selectAudio(audio.id)
+                                onDismiss()
+                            }
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text("Las opciones dependen del vídeo y del dispositivo.", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text("Cerrar") } },
+    )
+}
+
+@Composable
+private fun QualityOption(label: String, selected: Boolean, onClick: () -> Unit) {
+    Row(Modifier.fillMaxWidth().selectable(selected = selected, role = Role.RadioButton, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically) {
+        RadioButton(selected = selected, onClick = null)
+        Text(label, modifier = Modifier.padding(start = 8.dp), style = MaterialTheme.typography.bodyMedium)
     }
 }
