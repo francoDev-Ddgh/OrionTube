@@ -1,1 +1,5 @@
-# Reglas de R8 para OrionTube (se ampliarán al integrar NewPipe Extractor).
+# Reglas de R8 para NewPipe Extractor
+-keep class org.schabi.newpipe.extractor.timeago.patterns.** { *; }
+-keep class org.mozilla.javascript.** { *; }
+-keep class org.mozilla.classfile.ClassFileWriter
+-dontwarn org.mozilla.javascript.tools.**
