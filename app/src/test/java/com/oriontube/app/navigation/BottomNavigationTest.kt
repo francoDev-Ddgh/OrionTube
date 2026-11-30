@@ -11,6 +11,7 @@ class BottomNavigationTest {
     @Test fun principalTabsStaySelectable() {
         assertEquals(Routes.HOME, bottomTabForRoute(Routes.HOME))
         assertEquals(Routes.LIBRARY, bottomTabForRoute(Routes.LIBRARY))
+        assertEquals(Routes.DOWNLOADS, bottomTabForRoute(Routes.DOWNLOADS))
         assertEquals(Routes.SETTINGS, bottomTabForRoute(Routes.SETTINGS))
     }
     @Test fun settingsSubscreensStayUnchanged() {

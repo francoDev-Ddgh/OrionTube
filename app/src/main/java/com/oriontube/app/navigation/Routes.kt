@@ -4,6 +4,7 @@ object Routes {
     // Pestañas principales
     const val HOME = "home"
     const val LIBRARY = "library"
+    const val DOWNLOADS = "downloads"
     const val SETTINGS = "settings"
 
     // Búsqueda comparte la barra inferior con las pestañas principales
@@ -23,6 +24,7 @@ object Routes {
 fun bottomTabForRoute(route: String?): String? = when (route) {
     Routes.HOME, Routes.SEARCH -> Routes.HOME
     Routes.LIBRARY -> Routes.LIBRARY
+    Routes.DOWNLOADS -> Routes.DOWNLOADS
     Routes.SETTINGS -> Routes.SETTINGS
     else -> null
 }

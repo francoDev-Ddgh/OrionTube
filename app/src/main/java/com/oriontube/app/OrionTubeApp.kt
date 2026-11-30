@@ -11,9 +11,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Subscriptions
@@ -37,6 +39,7 @@ import com.oriontube.app.navigation.Routes
 import com.oriontube.app.navigation.bottomTabForRoute
 import com.oriontube.app.player.PlayerController
 import com.oriontube.app.ui.home.HomeScreen
+import com.oriontube.app.ui.downloads.DownloadsScreen
 import com.oriontube.app.ui.channel.ChannelScreen
 import com.oriontube.app.ui.library.LibraryScreen
 import com.oriontube.app.ui.player.MiniPlayerHeight
@@ -60,6 +63,7 @@ private data class TopLevelTab(
 private val tabs = listOf(
     TopLevelTab(Routes.HOME, R.string.tab_home, Icons.Outlined.Home, Icons.Filled.Home),
     TopLevelTab(Routes.LIBRARY, R.string.tab_library, Icons.Outlined.Subscriptions, Icons.Filled.Subscriptions),
+    TopLevelTab(Routes.DOWNLOADS, R.string.tab_downloads, Icons.Outlined.Download, Icons.Filled.Download),
     TopLevelTab(Routes.SETTINGS, R.string.tab_settings, Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
@@ -132,6 +136,7 @@ fun OrionTubeApp(player: PlayerController) {
                     )
                 }
                 composable(Routes.LIBRARY) { LibraryScreen(onVideoClick = player::open) }
+                composable(Routes.DOWNLOADS) { DownloadsScreen() }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(onNavigate = { route -> navController.navigate(route) })
                 }

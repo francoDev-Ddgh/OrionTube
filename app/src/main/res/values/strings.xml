@@ -4,6 +4,7 @@
 
     <string name="tab_home">Inicio</string>
     <string name="tab_library">Suscripciones</string>
+    <string name="tab_downloads">Descargas</string>
     <string name="tab_settings">Configuración</string>
 
     <string name="library_title">Suscripciones e historial</string>
