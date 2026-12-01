@@ -26,6 +26,7 @@ data class DownloadTask(
     val outputPath: String? = null,
     val message: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
+    val videoOnly: Boolean = false,
 ) {
     fun toVideo() = VideoItem(
         id = videoUrl,
@@ -58,7 +59,7 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id=:id") suspend fun delete(id: String)
 }
 
-@Database(entities = [DownloadTask::class], version = 2, exportSchema = false)
+@Database(entities = [DownloadTask::class], version = 3, exportSchema = false)
 abstract class DownloadDatabase : RoomDatabase() {
     abstract fun tasks(): DownloadDao
     companion object {
@@ -70,9 +71,15 @@ abstract class DownloadDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE downloads ADD COLUMN videoOnly INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun get(context: Context): DownloadDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext, DownloadDatabase::class.java, "downloads.db")
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build().also { instance = it }
         }
     }

@@ -77,7 +77,7 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
                 val compatibleAudio = choices.firstOrNull { it.mode == "audio" && it.container == choice.container && it.audioId == selectedAudio }?.audioId
                 val task = DownloadTask(UUID.randomUUID().toString(), item.id, item.title, folder, choice.mode,
                     choice.videoId, if (choice.mode == "video" && choice.audioId != null) (compatibleAudio ?: choice.audioId) else choice.audioId,
-                    choice.label, item.thumbnailUrl)
+                    choice.label, item.thumbnailUrl, videoOnly = choice.videoOnly)
                 DownloadDatabase.get(context).tasks().insert(task)
                 DownloadService.wake(context)
                 if (batteryPrompt) prefs.edit().putBoolean("battery_prompt_asked", true).apply()
@@ -115,7 +115,7 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
             if (loading) CircularProgressIndicator(Modifier.padding(12.dp))
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             val filtered = choices.filter { it.mode == mode }
-            if (!loading && error == null && filtered.isEmpty()) Text("No hay pistas progresivas compatibles disponibles para descargar. Otros formatos aún no están admitidos.")
+            if (!loading && error == null && filtered.isEmpty()) Text("No hay pistas compatibles disponibles para descargar. Prueba a actualizar el vídeo o revisa las cookies de la cuenta.")
             filtered.forEach { choice -> MenuChoice(choice.label, selected == choice) { selected = choice } }
             if (mode == "video" && selected?.audioId != null) {
                 Text("Pista de audio", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(top = 8.dp))

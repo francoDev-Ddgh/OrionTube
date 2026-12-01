@@ -7,12 +7,9 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
-import android.media.MediaCodec
 import android.media.MediaExtractor
 import android.media.MediaFormat
-import android.media.MediaMuxer
 import android.media.MediaScannerConnection
-import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
@@ -23,10 +20,16 @@ import kotlinx.coroutines.*
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.schabi.newpipe.streams.Mp4DashReader
+import org.schabi.newpipe.streams.Mp4FromDashWriter
+import org.schabi.newpipe.streams.OggFromWebMWriter
+import org.schabi.newpipe.streams.WebMReader
+import org.schabi.newpipe.streams.WebMWriter
+import org.schabi.newpipe.streams.io.FileSharpStream
+import org.schabi.newpipe.streams.io.SharpStream
 import java.io.File
 import java.io.IOException
 import java.io.RandomAccessFile
-import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 
 /** Cola persistente, una transferencia a la vez. No guarda las URLs temporales. */
@@ -166,20 +169,42 @@ class DownloadService : Service() {
             throw IllegalStateException("Las pistas seleccionadas ya no son compatibles entre sí")
         val extension = if (video != null) (videoContainer ?: throw IllegalStateException("Formato de vídeo desconocido"))
             else if (audioContainer == "webm") "ogg" else "m4a"
-        val output = if (video != null && audio != null) {
-            dao.message(task.id, "Uniendo vídeo y audio…")
-            val combined = File(dir, "joined.$extension")
-            combine(File(dir, "video.part"), File(dir, "audio.part"), combined, task.id,
-                if (extension == "webm") MediaMuxer.OutputFormat.MUXER_OUTPUT_WEBM else MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-            combined
-        } else if (video != null) File(dir, "video.part") else if (extension == "ogg") {
-            dao.message(task.id, "Preparando audio Opus…")
-            val result = File(dir, "audio.ogg")
-            remuxAudio(File(dir, "audio.part"), result, task.id)
-            result
-        } else File(dir, "audio.part")
+        val output = when {
+            video != null && audio != null -> {
+                dao.message(task.id, "Uniendo vídeo y audio…")
+                val combined = File(dir, "joined.$extension")
+                combine(File(dir, "video.part"), File(dir, "audio.part"), combined, task.id, extension)
+                combined
+            }
+            video != null -> {
+                if (task.videoOnly) {
+                    dao.message(task.id, "Preparando vídeo…")
+                    val result = File(dir, "video.$extension")
+                    remuxVideo(File(dir, "video.part"), result, extension)
+                    result
+                } else File(dir, "video.part")
+            }
+            extension == "ogg" -> {
+                dao.message(task.id, "Preparando audio Opus/Vorbis…")
+                val result = File(dir, "audio.ogg")
+                remuxAudio(File(dir, "audio.part"), result)
+                result
+            }
+            extension == "m4a" -> {
+                dao.message(task.id, "Preparando audio M4A…")
+                val result = File(dir, "audio.m4a")
+                remuxM4a(File(dir, "audio.part"), result)
+                result
+            }
+            else -> File(dir, "audio.part")
+        }
         ensureActiveTask(task.id)
-        validateOutput(output, video != null, audio != null || video != null)
+        val validationContainer = when {
+            video != null -> videoContainer ?: "mp4"
+            extension == "ogg" -> "ogg"
+            else -> "mp4"
+        }
+        validateOutput(output, video != null, audio != null || video == null, validationContainer)
         ensureActiveTask(task.id)
         dao.message(task.id, "Guardando archivo…")
         val targetDir = File(task.directory)
@@ -294,43 +319,161 @@ class DownloadService : Service() {
             notification(text, task, progress, total <= 0))
     }
 
-    private suspend fun combine(video: File, audio: File, out: File, id: String, containerFormat: Int) {
-        val extractors = listOf(MediaExtractor(), MediaExtractor())
-        var muxer: MediaMuxer? = null
-        var started = false
+    private suspend fun combine(video: File, audio: File, out: File, id: String, container: String) {
+        ensureActiveTask(id)
+        when (container) {
+            "webm" -> muxWebm(video, audio, out)
+            else -> muxMp4(video, audio, out)
+        }
+        ensureActiveTask(id)
+    }
+
+    /** Muxer MP4 propio de NewPipe: acepta streams DASH y no depende de MediaMuxer. */
+    private fun muxMp4(video: File, audio: File?, out: File) {
+        out.delete()
+        val videoStream = FileSharpStream(video)
+        val audioStream = audio?.let { FileSharpStream(it) }
         try {
-            extractors[0].setDataSource(video.absolutePath); extractors[1].setDataSource(audio.absolutePath)
-            muxer = MediaMuxer(out.absolutePath, containerFormat)
-            val indices = extractors.mapIndexed { source, extractor ->
-                val type = if (source == 0) "video/" else "audio/"
-                val track = (0 until extractor.trackCount).firstOrNull { extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME)?.startsWith(type) == true }
-                    ?: throw IllegalStateException("No se encontró una pista $type compatible")
-                extractor.selectTrack(track)
-                muxer.addTrack(extractor.getTrackFormat(track))
-            }
-            muxer.start(); started = true
-            val buffer = ByteBuffer.allocate(16 * 1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-            extractors.forEachIndexed { index, extractor ->
-                while (true) {
-                    ensureActiveTask(id)
-                    buffer.clear()
-                    val n = extractor.readSampleData(buffer, 0)
-                    if (n < 0) break
-                    info.set(0, n, extractor.sampleTime, if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                    muxer.writeSampleData(indices[index], buffer, info)
-                    extractor.advance()
+            val muxer = if (audioStream != null) Mp4FromDashWriter(videoStream, audioStream)
+                else Mp4FromDashWriter(videoStream)
+            try {
+                muxer.parseSources()
+                val videoTrack = muxer.getTracksFromSource(0)
+                    .indexOfFirst { it.kind == Mp4DashReader.TrackKind.Video }
+                if (videoTrack < 0) throw IllegalStateException("No se encontró una pista de vídeo compatible")
+                val indexes = if (audioStream != null) {
+                    val audioTrack = muxer.getTracksFromSource(1)
+                        .indexOfFirst { it.kind == Mp4DashReader.TrackKind.Audio }
+                    if (audioTrack < 0) throw IllegalStateException("No se encontró una pista de audio compatible")
+                    intArrayOf(videoTrack, audioTrack)
+                } else intArrayOf(videoTrack)
+                FileSharpStream(out).use { output ->
+                    muxer.selectTracks(*indexes)
+                    muxer.build(output)
+                    output.flush()
                 }
+            } finally {
+                try { muxer.close() } catch (_: Exception) {}
             }
-            muxer.stop(); started = false
         } finally {
-            if (started) try { muxer?.stop() } catch (_: Exception) {}
-            muxer?.release()
-            extractors.forEach { it.release() }
+            runCatching { videoStream.close() }
+            runCatching { audioStream?.close() }
+        }
+        if (!out.exists() || out.length() == 0L) throw IllegalStateException("El muxer MP4 no generó un archivo")
+    }
+
+    /** Muxer WebM propio de NewPipe: copia VP8/VP9/AV1 y Opus/Vorbis a un WebM estándar. */
+    private fun muxWebm(video: File?, audio: File?, out: File) {
+        out.delete()
+        val sources = listOfNotNull(video, audio)
+        if (sources.isEmpty()) throw IllegalStateException("No hay pistas para unir")
+        val streams: List<SharpStream> = sources.map { FileSharpStream(it) }
+        try {
+            val writer = WebMWriter(*streams.toTypedArray())
+            try {
+                writer.parseSources()
+                val indexes = IntArray(sources.size) { index ->
+                    val expected = if (video != null && sources[index] == video) WebMReader.TrackKind.Video
+                        else WebMReader.TrackKind.Audio
+                    val track = writer.getTracksFromSource(index).indexOfFirst { it.kind == expected }
+                    if (track < 0) throw IllegalStateException(
+                        "No se encontró una pista de ${expected.name.lowercase()} compatible",
+                    )
+                    track
+                }
+                FileSharpStream(out).use { output ->
+                    writer.selectTracks(*indexes)
+                    writer.build(output)
+                    output.flush()
+                }
+            } finally {
+                try { writer.close() } catch (_: Exception) {}
+            }
+        } finally {
+            streams.forEach { runCatching { it.close() } }
+        }
+        if (!out.exists() || out.length() == 0L) throw IllegalStateException("El muxer WebM no generó un archivo")
+    }
+
+    private fun remuxVideo(input: File, output: File, container: String) {
+        if (container == "webm") muxWebm(input, null, output) else muxMp4(input, null, output)
+    }
+
+    /** Sin recodificación: convierte la pista Opus/Vorbis de WebM al contenedor Ogg. */
+    private fun remuxAudio(input: File, output: File) {
+        output.delete()
+        val source = FileSharpStream(input)
+        val target = FileSharpStream(output)
+        try {
+            val writer = OggFromWebMWriter(source, target)
+            try {
+                writer.parseSource()
+                val track = writer.getTracksFromSource()
+                    .indexOfFirst { it.kind == WebMReader.TrackKind.Audio }
+                if (track < 0) throw IllegalStateException("No se encontró una pista de audio compatible")
+                writer.selectTrack(track)
+                writer.build()
+                target.flush()
+            } finally {
+                try { writer.close() } catch (_: Exception) {}
+            }
+        } finally {
+            runCatching { source.close() }
+            runCatching { target.close() }
+        }
+        if (!output.exists() || output.length() == 0L)
+            throw IllegalStateException("El demuxer Ogg no generó un archivo")
+    }
+
+    /** Convierte el M4A fragmentado de YouTube a un M4A normal; si no, conserva el original. */
+    private fun remuxM4a(input: File, output: File) {
+        output.delete()
+        try {
+            val source = FileSharpStream(input)
+            try {
+                val muxer = Mp4FromDashWriter(source)
+                try {
+                    muxer.setMainBrand(0x4D344120) // "M4A "
+                    muxer.parseSources()
+                    val track = muxer.getTracksFromSource(0)
+                        .indexOfFirst { it.kind == Mp4DashReader.TrackKind.Audio }
+                    if (track < 0) throw IllegalStateException("No se encontró una pista de audio compatible")
+                    FileSharpStream(output).use { out ->
+                        muxer.selectTracks(track)
+                        muxer.build(out)
+                        out.flush()
+                    }
+                } finally {
+                    try { muxer.close() } catch (_: Exception) {}
+                }
+            } finally {
+                runCatching { source.close() }
+            }
+            if (!output.exists() || output.length() == 0L)
+                throw IllegalStateException("El muxer M4A no generó un archivo")
+        } catch (_: Exception) {
+            output.delete()
+            input.copyTo(output, overwrite = true)
         }
     }
+
     /** Comprueba estructura y presencia de pistas antes de publicar, no garantiza todos los reproductores. */
-    private fun validateOutput(file: File, requireVideo: Boolean, requireAudio: Boolean) {
+    private fun validateOutput(file: File, requireVideo: Boolean, requireAudio: Boolean, container: String) {
+        if (!file.exists() || file.length() < 64)
+            throw IllegalStateException("El archivo generado está vacío")
+        if (container == "ogg") return
+        if (container == "webm") {
+            FileSharpStream(file).use { stream ->
+                val reader = WebMReader(stream)
+                reader.parse()
+                val kinds = reader.getAvailableTracks().map { it.kind }.toSet()
+                if (requireVideo && WebMReader.TrackKind.Video !in kinds)
+                    throw IllegalStateException("El archivo no contiene una pista de vídeo reproducible")
+                if (requireAudio && WebMReader.TrackKind.Audio !in kinds)
+                    throw IllegalStateException("El archivo no contiene una pista de audio reproducible")
+            }
+            return
+        }
         val extractor = MediaExtractor()
         try {
             extractor.setDataSource(file.absolutePath)
@@ -344,42 +487,6 @@ class DownloadService : Service() {
         } finally { extractor.release() }
     }
 
-    /** Sin recodificación: convierte la pista Opus de WebM al contenedor Ogg. */
-    private suspend fun remuxAudio(input: File, output: File, id: String) {
-        if (Build.VERSION.SDK_INT < 29) throw IllegalStateException("Audio Opus requiere Android 10 o superior")
-        val extractor = MediaExtractor()
-        var muxer: MediaMuxer? = null
-        var started = false
-        try {
-            extractor.setDataSource(input.absolutePath)
-            val track = (0 until extractor.trackCount).firstOrNull {
-                extractor.getTrackFormat(it).getString(MediaFormat.KEY_MIME) == "audio/opus"
-            } ?: throw IllegalStateException("No se encontró audio Opus compatible")
-            extractor.selectTrack(track)
-            muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_OGG)
-            val destination = muxer.addTrack(extractor.getTrackFormat(track))
-            muxer.start(); started = true
-            val buffer = ByteBuffer.allocate(1024 * 1024)
-            val info = MediaCodec.BufferInfo()
-            var samples = 0
-            while (true) {
-                ensureActiveTask(id)
-                buffer.clear()
-                val size = extractor.readSampleData(buffer, 0)
-                if (size < 0) break
-                info.set(0, size, extractor.sampleTime, if (extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                muxer.writeSampleData(destination, buffer, info)
-                samples++
-                extractor.advance()
-            }
-            if (samples == 0) throw IllegalStateException("La pista de audio está vacía")
-            muxer.stop(); started = false
-        } finally {
-            if (started) try { muxer?.stop() } catch (_: Exception) {}
-            muxer?.release()
-            extractor.release()
-        }
-    }
     override fun onDestroy() { call?.cancel(); scope.cancel(); super.onDestroy() }
     override fun onTimeout(startId: Int, fgsType: Int) { call?.cancel(); scope.cancel(); stopSelf() }
 }
