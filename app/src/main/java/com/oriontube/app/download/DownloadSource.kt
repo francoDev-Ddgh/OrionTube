@@ -52,7 +52,7 @@ suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatch
     }
 
     fun audioKey(a: AudioStream): String =
-        "audio:${a.id}:${a.format.name}:${a.audioTrackId.orEmpty()}:" +
+        "audio:${a.id}:${a.format?.name ?: "desconocido"}:${a.audioTrackId.orEmpty()}:" +
             "${a.audioLocale?.toLanguageTag().orEmpty()}:${a.averageBitrate}"
     fun videoKey(v: VideoStream): String = "video:${v.id}"
     fun audioContainer(a: AudioStream) =
@@ -63,7 +63,7 @@ suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatch
         MediaFormat.M4A -> "M4A"
         MediaFormat.WEBMA_OPUS -> "Opus → Ogg"
         MediaFormat.WEBMA -> "Vorbis → Ogg"
-        else -> a.format.name
+        else -> a.format?.name ?: "Desconocido"
     }
 
     val urls = videos.associate { videoKey(it) to it.content } +
