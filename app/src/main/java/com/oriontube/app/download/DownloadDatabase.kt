@@ -2,6 +2,9 @@ package com.oriontube.app.download
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.oriontube.app.data.VideoItem
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "downloads")
@@ -14,6 +17,7 @@ data class DownloadTask(
     val videoId: String?,
     val audioId: String?,
     val label: String,
+    val thumbnailUrl: String? = null,
     val state: String = "queued",
     val doneBytes: Long = 0,
     val totalBytes: Long = 0,
@@ -22,7 +26,20 @@ data class DownloadTask(
     val outputPath: String? = null,
     val message: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    fun toVideo() = VideoItem(
+        id = videoUrl,
+        title = title,
+        channel = "Descarga local",
+        subscribers = "",
+        views = "",
+        published = "",
+        durationMs = 0,
+        colorA = 0xFF1A73E8,
+        colorB = 0xFF0B2A57,
+        thumbnailUrl = thumbnailUrl,
+    )
+}
 
 @Dao
 interface DownloadDao {
@@ -41,13 +58,22 @@ interface DownloadDao {
     @Query("DELETE FROM downloads WHERE id=:id") suspend fun delete(id: String)
 }
 
-@Database(entities = [DownloadTask::class], version = 1, exportSchema = false)
+@Database(entities = [DownloadTask::class], version = 2, exportSchema = false)
 abstract class DownloadDatabase : RoomDatabase() {
     abstract fun tasks(): DownloadDao
     companion object {
         @Volatile private var instance: DownloadDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE downloads ADD COLUMN thumbnailUrl TEXT")
+            }
+        }
+
         fun get(context: Context): DownloadDatabase = instance ?: synchronized(this) {
-            instance ?: Room.databaseBuilder(context.applicationContext, DownloadDatabase::class.java, "downloads.db").build().also { instance = it }
+            instance ?: Room.databaseBuilder(context.applicationContext, DownloadDatabase::class.java, "downloads.db")
+                .addMigrations(MIGRATION_1_2)
+                .build().also { instance = it }
         }
     }
 }

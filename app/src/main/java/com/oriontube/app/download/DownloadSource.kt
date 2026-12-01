@@ -20,12 +20,15 @@ data class DownloadSources(val choices: List<DownloadChoice>, val urls: Map<Stri
 suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatchers.IO) {
     NewPipeSource.updateLocalization()
     val info = StreamInfo.getInfo(url)
+    fun downloadable(stream: org.schabi.newpipe.extractor.stream.Stream): Boolean =
+        stream.isUrl && (stream.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP ||
+            stream.deliveryMethod == DeliveryMethod.DASH)
     val audios = info.audioStreams.filter {
-        it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+        downloadable(it) &&
             (it.format == MediaFormat.M4A || (Build.VERSION.SDK_INT >= 29 && it.format == MediaFormat.WEBMA_OPUS))
     }
     val videos = (info.videoStreams + info.videoOnlyStreams).filter {
-        it.isUrl && it.deliveryMethod == DeliveryMethod.PROGRESSIVE_HTTP &&
+        downloadable(it) &&
             (it.format == MediaFormat.MPEG_4 || (Build.VERSION.SDK_INT >= 29 && it.format == MediaFormat.WEBM &&
                 isWebmMuxableVideoCodec(it.codec)))
     }
@@ -44,8 +47,9 @@ suspend fun downloadSources(url: String): DownloadSources = withContext(Dispatch
             languageScore(resolveTrackLocale(it.audioLocale, it.audioTrackId)?.toLanguageTag(), java.util.Locale.getDefault())
         }.thenBy { isOriginalTrack(it.audioTrackType?.name, it.audioTrackName) }.thenBy { it.averageBitrate })
         if (!v.isVideoOnly || bestAudio != null) {
+            val source = if (v.deliveryMethod == DeliveryMethod.DASH) " · DASH" else ""
             choices += DownloadChoice(videoKey(v), if (v.isVideoOnly) bestAudio?.let(::audioKey) else null,
-                "${v.resolution ?: "Vídeo"} · ${container.uppercase()}${if (v.isVideoOnly) " + audio" else " · audio incluido"}", "video", container)
+                "${v.resolution ?: "Vídeo"} · ${container.uppercase()}$source${if (v.isVideoOnly) " + audio" else " · audio incluido"}", "video", container)
         }
     }
     audios.forEachIndexed { index, a ->

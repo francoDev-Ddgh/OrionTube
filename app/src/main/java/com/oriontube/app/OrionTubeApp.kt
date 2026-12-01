@@ -26,6 +26,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -42,9 +43,13 @@ import com.oriontube.app.ui.home.HomeScreen
 import com.oriontube.app.ui.downloads.DownloadsScreen
 import com.oriontube.app.ui.channel.ChannelScreen
 import com.oriontube.app.ui.library.LibraryScreen
+import com.oriontube.app.ui.components.OfflineBanner
+import com.oriontube.app.ui.components.rememberOnline
+import com.oriontube.app.ui.playlist.PlaylistScreen
 import com.oriontube.app.ui.player.MiniPlayerHeight
 import com.oriontube.app.ui.player.PlayerHost
 import com.oriontube.app.ui.search.SearchScreen
+import com.oriontube.app.ui.settings.AccountSettingsScreen
 import com.oriontube.app.ui.settings.CacheSettingsScreen
 import com.oriontube.app.ui.settings.DownloadSettingsScreen
 import com.oriontube.app.ui.settings.ModesSettingsScreen
@@ -82,6 +87,7 @@ fun OrionTubeApp(player: PlayerController) {
     // El mini reproductor se apoya sobre la barra inferior (o sobre el borde si no hay barra).
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val playerBottomInset = if (showBottomBar) NavigationBarHeight + navBarBottom else navBarBottom
+    val online = rememberOnline()
 
     // Deja espacio al final del contenido cuando hay mini reproductor.
     val miniPadding by animateDpAsState(
@@ -132,22 +138,40 @@ fun OrionTubeApp(player: PlayerController) {
                 composable(Routes.HOME) {
                     HomeScreen(
                         onSearchClick = { navController.navigate(Routes.SEARCH) },
-                        onVideoClick = player::open,
+                        onVideoClick = { player.open(it) },
                     )
                 }
-                composable(Routes.LIBRARY) { LibraryScreen(onVideoClick = player::open) }
-                composable(Routes.DOWNLOADS) { DownloadsScreen() }
+                composable(Routes.LIBRARY) {
+                    LibraryScreen(
+                        onVideoClick = { player.open(it) },
+                        onPlaylistClick = { id -> navController.navigate(Routes.playlist(id)) },
+                    )
+                }
+                composable(Routes.DOWNLOADS) {
+                    DownloadsScreen(onPlay = { item, path -> player.openLocal(item, path) })
+                }
                 composable(Routes.SETTINGS) {
                     SettingsScreen(onNavigate = { route -> navController.navigate(route) })
                 }
 
                 composable(Routes.CHANNEL) { entry ->
                     val url = entry.arguments?.getString("channelUrl").orEmpty()
-                    ChannelScreen(url = url, onBack = { navController.popBackStack() }, onVideoClick = player::open)
+                    ChannelScreen(url = url, onBack = { navController.popBackStack() }, onVideoClick = { player.open(it) })
                 }
 
                 composable(Routes.SEARCH) {
-                    SearchScreen(onBack = { navController.popBackStack() }, onVideoClick = player::open)
+                    SearchScreen(onBack = { navController.popBackStack() }, onVideoClick = { player.open(it) })
+                }
+
+                composable(Routes.PLAYLIST) { entry ->
+                    val id = entry.arguments?.getString("playlistId")?.toLongOrNull() ?: 0L
+                    PlaylistScreen(
+                        playlistId = id,
+                        onBack = { navController.popBackStack() },
+                        onPlay = { items, index ->
+                            if (items.isNotEmpty() && index in items.indices) player.open(items[index], items)
+                        },
+                    )
                 }
 
                 composable(Routes.SETTINGS_STREAMING) {
@@ -160,15 +184,22 @@ fun OrionTubeApp(player: PlayerController) {
                     CacheSettingsScreen(onBack = { navController.popBackStack() })
                 }
                 composable(Routes.SETTINGS_MODES) {
-                    ModesSettingsScreen(onBack = { navController.popBackStack() })
+                    ModesSettingsScreen(onBack = { navController.popBackStack() }, controller = player)
                 }
                 composable(Routes.SETTINGS_PERSONALIZATION) {
                     PersonalizationSettingsScreen(onBack = { navController.popBackStack() })
+                }
+                composable(Routes.SETTINGS_ACCOUNT) {
+                    AccountSettingsScreen(onBack = { navController.popBackStack() })
                 }
                 composable(Routes.SETTINGS_REPORT) {
                     ReportSettingsScreen(onBack = { navController.popBackStack() })
                 }
             }
+        }
+
+        if (!online) {
+            OfflineBanner(Modifier.align(Alignment.TopCenter))
         }
 
         // Va después del Scaffold: se dibuja encima y su botón Atrás tiene prioridad.

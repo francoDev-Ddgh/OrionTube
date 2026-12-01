@@ -1,39 +1,43 @@
 package com.oriontube.app.ui.home
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SmartDisplay
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.oriontube.app.R
-import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.oriontube.app.data.canonicalVideoUrl
+import com.oriontube.app.R
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.canonicalVideoUrl
 import com.oriontube.app.ui.components.VideoCard
+import com.oriontube.app.ui.components.VideoCardSkeleton
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,7 +68,7 @@ fun HomeScreen(
                 },
                 actions = {
                     IconButton(onClick = viewModel::refresh) {
-                        Icon(Icons.Filled.Refresh, contentDescription = "Actualizar Inicio")
+                        Icon(Icons.Filled.Refresh, contentDescription = stringResource(R.string.home_refresh))
                     }
                     IconButton(onClick = onSearchClick) {
                         Icon(
@@ -76,19 +80,46 @@ fun HomeScreen(
             )
         },
     ) { padding ->
-        Column(Modifier.padding(padding).fillMaxSize()) {
-            if (viewModel.loading) CircularProgressIndicator(Modifier.padding(16.dp))
-            viewModel.error?.let { message ->
-                Text(message, modifier = Modifier.padding(horizontal = 16.dp))
-                TextButton(onClick = viewModel::refresh) { Text("Reintentar") }
-            }
-            if (!viewModel.loading && displayed.isEmpty()) {
-                Text("No hay videos para mostrar. Busca y mira videos o suscríbete a canales para personalizar Inicio.",
-                    modifier = Modifier.padding(24.dp))
-            }
-            LazyColumn {
+        PullToRefreshBox(
+            isRefreshing = viewModel.refreshing,
+            onRefresh = viewModel::refresh,
+            modifier = Modifier.padding(padding).fillMaxSize(),
+        ) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(300.dp),
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                viewModel.error?.let { message ->
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Row(
+                            Modifier.padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(message, modifier = Modifier.weight(1f))
+                            TextButton(onClick = viewModel::refresh) { Text(stringResource(R.string.retry)) }
+                        }
+                    }
+                }
+                if (viewModel.loading && displayed.isEmpty()) {
+                    items(6) { VideoCardSkeleton(Modifier.padding(horizontal = 8.dp)) }
+                }
+                if (!viewModel.loading && displayed.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        Text(
+                            stringResource(R.string.home_empty),
+                            modifier = Modifier.padding(24.dp),
+                        )
+                    }
+                }
                 items(displayed, key = { canonicalVideoUrl(it.id) }) { video ->
-                    VideoCard(item = video, onClick = { onVideoClick(video) })
+                    VideoCard(
+                        item = video,
+                        onClick = { onVideoClick(video) },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
                 }
             }
         }

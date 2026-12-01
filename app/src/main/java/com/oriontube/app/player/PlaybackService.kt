@@ -14,7 +14,12 @@ import kotlinx.coroutines.cancel
 
 /** El reproductor pertenece al servicio, no a la Activity, para sobrevivir al fondo. */
 class PlaybackService : MediaSessionService() {
-    companion object { const val LOCAL_BIND = "com.oriontube.app.LOCAL_PLAYBACK" }
+    companion object {
+        const val LOCAL_BIND = "com.oriontube.app.LOCAL_PLAYBACK"
+        const val ACTION_TOGGLE = "com.oriontube.app.action.TOGGLE"
+        const val ACTION_REWIND = "com.oriontube.app.action.REWIND"
+        const val ACTION_FORWARD = "com.oriontube.app.action.FORWARD"
+    }
     inner class LocalBinder : Binder() {
         val controller: PlayerController get() {
             check(Binder.getCallingUid() == android.os.Process.myUid())
@@ -38,6 +43,16 @@ class PlaybackService : MediaSessionService() {
         if (controllerInfo.packageName == packageName || controllerInfo.isTrusted) session else null
 
     override fun onBind(intent: Intent?): IBinder? = if (intent?.action == LOCAL_BIND) binder else super.onBind(intent)
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_TOGGLE -> controller.togglePlay()
+            ACTION_REWIND -> controller.seekBy(-10_000)
+            ACTION_FORWARD -> controller.seekBy(10_000)
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onTaskRemoved(rootIntent: Intent?) {
         controller.close()
         stopForeground(STOP_FOREGROUND_REMOVE)

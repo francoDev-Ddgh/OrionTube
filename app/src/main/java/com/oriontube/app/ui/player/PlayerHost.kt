@@ -85,6 +85,8 @@ fun PlayerHost(
     val snackbar = remember { SnackbarHostState() }
     val notice = controller.languageNotice
     LaunchedEffect(notice) { if (notice != null) snackbar.showSnackbar(notice.message) }
+    val sponsorNotice = controller.sponsorNotice
+    LaunchedEffect(sponsorNotice) { if (sponsorNotice != null) snackbar.showSnackbar(sponsorNotice.message) }
     val item = controller.current
     if (item != null) {
         Box(Modifier.fillMaxSize()) {

@@ -1,6 +1,7 @@
 package com.oriontube.app.data.comments
 
 import android.text.Html
+import com.oriontube.app.data.bestImageUrl
 import com.oriontube.app.data.stream.NewPipeSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -16,7 +17,7 @@ private fun CommentsInfoItem.toComment(): ReadOnlyComment {
     val description = commentText
     val content = description.content()
     val text = if (description.type() == Description.Type.HTML) Html.fromHtml(content, Html.FROM_HTML_MODE_LEGACY).toString() else content
-    return ReadOnlyComment(commentId.orEmpty(), uploaderName.orEmpty(), uploaderAvatars.firstOrNull()?.url,
+    return ReadOnlyComment(commentId.orEmpty(), uploaderName.orEmpty(), uploaderAvatars.bestImageUrl(),
         text, textualUploadDate.orEmpty(), textualLikeCount.orEmpty())
 }
 

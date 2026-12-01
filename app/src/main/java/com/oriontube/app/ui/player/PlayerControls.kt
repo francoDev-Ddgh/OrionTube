@@ -34,7 +34,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.AlertDialog
@@ -72,6 +75,8 @@ import androidx.media3.common.Tracks
 import com.oriontube.app.R
 import com.oriontube.app.data.VideoItem
 import com.oriontube.app.player.PlayerController
+import com.oriontube.app.player.REPEAT_ALL
+import com.oriontube.app.player.REPEAT_ONE
 import com.oriontube.app.ui.components.formatTime
 import com.oriontube.app.ui.components.MenuChoice
 import androidx.compose.material3.ListItemDefaults
@@ -116,6 +121,7 @@ fun PlayerControls(
         "calidad" -> QualityDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
         "idioma" -> LanguageDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
         "velocidad" -> SpeedDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
+        "subtitulos" -> SubtitleDialog(controller, onDismiss = { menu = null; interactions++ }, onBack = { menu = "principal" })
     }
 
     Box(
@@ -161,10 +167,14 @@ fun PlayerControls(
                             )
                         }
                         Row {
-                            IconButton(onClick = { interactions++ }) {
+                            IconButton(
+                                onClick = { menu = "subtitulos"; interactions++ },
+                                enabled = controller.canChooseSubtitles,
+                            ) {
                                 Icon(
                                     Icons.Filled.ClosedCaption,
                                     contentDescription = stringResource(R.string.player_captions),
+                                    tint = if (controller.selectedSubtitleId != null) MaterialTheme.colorScheme.primary else LocalContentColor.current,
                                 )
                             }
                             IconButton(onClick = { menu = "principal"; interactions++ }) {
@@ -210,7 +220,7 @@ fun PlayerControls(
                         }
                         IconButton(
                             onClick = { controller.playNext(); interactions++ },
-                            enabled = false,
+                            enabled = controller.current != null,
                             modifier = Modifier.size(48.dp),
                         ) {
                             Icon(
@@ -236,6 +246,20 @@ fun PlayerControls(
                                 style = MaterialTheme.typography.labelMedium,
                             )
                             Spacer(Modifier.weight(1f))
+                            IconButton(onClick = { controller.toggleShuffle(); interactions++ }) {
+                                Icon(
+                                    Icons.Filled.Shuffle,
+                                    contentDescription = stringResource(R.string.player_shuffle),
+                                    tint = if (controller.shuffleEnabled) MaterialTheme.colorScheme.primary else Color.White,
+                                )
+                            }
+                            IconButton(onClick = { controller.toggleRepeat(); interactions++ }) {
+                                Icon(
+                                    if (controller.repeatMode == REPEAT_ONE) Icons.Filled.RepeatOne else Icons.Filled.Repeat,
+                                    contentDescription = stringResource(R.string.player_repeat),
+                                    tint = if (controller.repeatMode != 0) MaterialTheme.colorScheme.primary else Color.White,
+                                )
+                            }
                             IconButton(onClick = {
                                 controller.updateFullscreen(!controller.isFullscreen)
                                 interactions++
@@ -374,7 +398,9 @@ private fun QualityDialog(controller: PlayerController, onDismiss: () -> Unit, o
         title = { Text("Calidad de reproducción") },
         text = {
             Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
-                if (options == null) {
+                if (controller.isLocalFile) {
+                    Text("Este archivo se está reproduciendo desde el almacenamiento local.")
+                } else if (options == null) {
                     Text(if (controller.error != null) "No se pudieron cargar las calidades." else "Cargando calidades…")
                 } else {
                     QualityOption("Usar preferencia general", !controller.manualVideoQuality) {
@@ -459,7 +485,8 @@ private fun AdaptiveQualitySection(title: String, type: Int, tracks: Tracks, aut
 private fun PlayerMenu(onChoose: (String) -> Unit, onDismiss: () -> Unit) {
     AlertDialog(onDismissRequest = onDismiss, title = { Text("Opciones de reproducción") },
         text = { Column {
-            listOf("calidad" to "Calidad", "idioma" to "Idioma", "velocidad" to "Velocidad de reproducción").forEach { (key, label) ->
+            listOf("calidad" to "Calidad", "idioma" to "Idioma", "subtitulos" to "Subtítulos",
+                "velocidad" to "Velocidad de reproducción").forEach { (key, label) ->
                 ListItem(headlineContent = { Text(label) }, colors = ListItemDefaults.colors(containerColor = Color.Transparent),
                     trailingContent = { Text("›", style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) },
                     modifier = Modifier.clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).clickable { onChoose(key) })
@@ -496,6 +523,38 @@ internal fun LanguageDialog(controller: PlayerController, onDismiss: () -> Unit,
 @Composable
 private fun AudioTrackOption(label: String, selected: Boolean, onClick: () -> Unit) =
     MenuChoice(label, selected, onClick)
+
+@Composable
+private fun SubtitleDialog(controller: PlayerController, onDismiss: () -> Unit, onBack: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Subtítulos") },
+        text = {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                if (controller.subtitles.isEmpty()) {
+                    Text("Este vídeo no tiene subtítulos compatibles (TTML o WebVTT).")
+                } else {
+                    MenuChoice("Desactivados", controller.selectedSubtitleId == null) {
+                        controller.selectSubtitle(null)
+                        onDismiss()
+                    }
+                    controller.subtitles.forEach { track ->
+                        MenuChoice(track.label, controller.selectedSubtitleId == track.id) {
+                            controller.selectSubtitle(track)
+                            onDismiss()
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Los subtítulos se cargan desde YouTube y no se guardan en el dispositivo.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onBack) { Text("Atrás") } },
+    )
+}
 
 @Composable
 private fun SpeedDialog(controller: PlayerController, onDismiss: () -> Unit, onBack: () -> Unit) {

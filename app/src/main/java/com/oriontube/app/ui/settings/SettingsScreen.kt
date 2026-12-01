@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.AccountCircle
 import androidx.compose.material.icons.outlined.BugReport
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Palette
@@ -39,6 +40,7 @@ private val entries = listOf(
     SettingsEntry(Routes.SETTINGS_CACHE, R.string.settings_cache, Icons.Outlined.Storage),
     SettingsEntry(Routes.SETTINGS_MODES, R.string.settings_modes, Icons.Outlined.Tune),
     SettingsEntry(Routes.SETTINGS_PERSONALIZATION, R.string.settings_personalization, Icons.Outlined.Palette),
+    SettingsEntry(Routes.SETTINGS_ACCOUNT, R.string.settings_account, Icons.Outlined.AccountCircle),
     SettingsEntry(Routes.SETTINGS_REPORT, R.string.settings_report, Icons.Outlined.BugReport),
 )
 
@@ -60,7 +62,6 @@ fun SettingsScreen(onNavigate: (String) -> Unit) {
                         )
                     },
                     headlineContent = { Text(stringResource(entry.title)) },
-                    supportingContent = if (entry.route == Routes.SETTINGS_STREAMING) null else { { Text(stringResource(R.string.coming_soon)) } },
                     trailingContent = {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,

@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.oriontube.app.data.VideoItem
 import com.oriontube.app.data.canonicalVideoUrl
 import com.oriontube.app.data.feed.ChannelSubscription
+import com.oriontube.app.data.feed.FeedCache
 import com.oriontube.app.data.feed.FeedDatabase
 import com.oriontube.app.data.feed.FeedSource
 import com.oriontube.app.data.rating.VideoRatingDatabase
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 class HomeViewModel(app: Application) : AndroidViewModel(app) {
     private val feedDao = FeedDatabase.get(app).feed()
     private val ratingDao = VideoRatingDatabase.get(app).ratings()
+    private val cache = FeedCache(app)
     val history = feedDao.observeHistory().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val subscriptions = feedDao.observeSubscriptions().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
     val ratings = ratingDao.observeAll().stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -36,10 +38,14 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
         private set
     var loading by mutableStateOf(false)
         private set
+    var refreshing by mutableStateOf(false)
+        private set
     var error by mutableStateOf<String?>(null)
         private set
 
     init {
+        // Muestra la última mezcla al instante, incluso sin conexión.
+        cache.load().takeIf { it.isNotEmpty() }?.let { videos = it }
         // Recupera el canal de likes guardados antes de que existiese historial de videos.
         viewModelScope.launch {
             combine(history, ratings, refreshCounter) { h, r, _ -> h to r }.collect { (h, r) ->
@@ -65,11 +71,13 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                 subscriptions.forEach { weighted[it.channelUrl] = it to 3 }
                 weighted.values.sortedByDescending { it.second }.take(8).map { it.first } to refresh
             }.distinctUntilChanged().collectLatest { (channels, _) ->
-                loading = true
+                loading = videos.isEmpty()
+                refreshing = true
                 error = null
                 try {
                     if (channels.isEmpty()) {
                         videos = FeedSource.trending().distinctBy { canonicalVideoUrl(it.id) }
+                        cache.save(videos)
                     } else {
                         val results = mutableListOf<List<VideoItem>>()
                         var failures = 0
@@ -85,11 +93,12 @@ class HomeViewModel(app: Application) : AndroidViewModel(app) {
                             results.addAll(batchResults.filterNotNull())
                         }
                         videos = mixFeed(results)
+                        if (videos.isNotEmpty()) cache.save(videos)
                         if (failures > 0) error = "No se pudieron cargar $failures canales. Puedes reintentar."
                     }
                 } catch (e: CancellationException) { throw e }
                 catch (_: Exception) { error = "No se pudo actualizar Inicio. Revisa tu conexión y vuelve a intentar." }
-                finally { loading = false }
+                finally { loading = false; refreshing = false }
             }
         }
     }

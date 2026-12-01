@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,11 +47,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.oriontube.app.R
-import com.oriontube.app.ui.components.VideoCard
 import com.oriontube.app.data.VideoItem
-import com.oriontube.app.data.stream.NewPipeSource
-import androidx.compose.material3.CircularProgressIndicator
-import kotlinx.coroutines.CancellationException
+import com.oriontube.app.ui.components.VideoCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -60,22 +58,8 @@ fun SearchScreen(
     viewModel: SearchViewModel = viewModel(),
 ) {
     val history by viewModel.history.collectAsStateWithLifecycle()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     var query by rememberSaveable { mutableStateOf("") }
-    var submitted by rememberSaveable { mutableStateOf<String?>(null) }
-
-    var videos by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(submitted) {
-        val q = submitted ?: return@LaunchedEffect
-        loading = true
-        error = null
-        videos = emptyList()
-        try { videos = NewPipeSource.search(q) }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = "No se pudo buscar: ${e.localizedMessage ?: "error de red"}" }
-        finally { loading = false }
-    }
 
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -84,16 +68,14 @@ fun SearchScreen(
         val q = text.trim()
         if (q.isEmpty()) return
         query = q
-        submitted = q
-        viewModel.save(q)
+        viewModel.search(q)
         focusManager.clearFocus()
     }
 
-    // Atrás desde los resultados vuelve a la lista de historial; luego sale de la pantalla.
-    BackHandler(enabled = submitted != null) { submitted = null }
+    BackHandler(enabled = state.hasSearched) { viewModel.resetResults() }
 
     LaunchedEffect(Unit) {
-        if (submitted == null) focusRequester.requestFocus()
+        if (!state.hasSearched) focusRequester.requestFocus()
     }
 
     Scaffold(
@@ -112,7 +94,7 @@ fun SearchScreen(
                         value = query,
                         onValueChange = {
                             query = it
-                            submitted = null
+                            if (state.hasSearched) viewModel.resetResults()
                         },
                         modifier = Modifier
                             .fillMaxWidth()
@@ -125,7 +107,7 @@ fun SearchScreen(
                             if (query.isNotEmpty()) {
                                 IconButton(onClick = {
                                     query = ""
-                                    submitted = null
+                                    viewModel.resetResults()
                                     focusRequester.requestFocus()
                                 }) {
                                     Icon(
@@ -146,23 +128,40 @@ fun SearchScreen(
             )
         },
     ) { padding ->
-        val results = submitted
-        if (results != null) {
+        if (state.hasSearched) {
             Column(
                 modifier = Modifier
                     .padding(padding)
                     .fillMaxSize(),
             ) {
                 Text(
-                    text = stringResource(R.string.search_results_for, results),
+                    text = stringResource(R.string.search_results_for, state.query),
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.padding(16.dp),
                 )
                 when {
-                    loading -> CircularProgressIndicator(Modifier.padding(16.dp))
-                    error != null -> Text(error!!, modifier = Modifier.padding(16.dp))
-                    videos.isEmpty() -> Text("Sin resultados", modifier = Modifier.padding(16.dp))
-                    else -> LazyColumn { items(videos, key = { it.id }) { video -> VideoCard(video, onClick = { onVideoClick(video) }) } }
+                    state.loading -> CircularProgressIndicator(Modifier.padding(16.dp))
+                    state.error != null && state.items.isEmpty() -> {
+                        Text(state.error.orEmpty(), modifier = Modifier.padding(16.dp))
+                        TextButton(onClick = { viewModel.search(state.query) }) { Text(stringResource(R.string.retry)) }
+                    }
+                    state.items.isEmpty() -> Text(stringResource(R.string.search_no_results), modifier = Modifier.padding(16.dp))
+                    else -> LazyColumn {
+                        items(state.items, key = { it.id }) { video ->
+                            VideoCard(video, onClick = { onVideoClick(video) })
+                        }
+                        state.error?.let { message ->
+                            item { Text(message, modifier = Modifier.padding(16.dp), color = MaterialTheme.colorScheme.error) }
+                        }
+                        if (state.nextPage != null) {
+                            item {
+                                Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) {
+                                    if (state.loadingMore) CircularProgressIndicator()
+                                    else TextButton(onClick = viewModel::loadMore) { Text(stringResource(R.string.search_load_more)) }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         } else {

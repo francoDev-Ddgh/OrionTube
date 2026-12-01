@@ -26,15 +26,18 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ThumbDown
 import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.PlaylistAdd
 import com.oriontube.app.MainActivity
 import androidx.compose.material.icons.outlined.Share
 import androidx.compose.material.icons.outlined.ThumbDown
 import androidx.compose.material.icons.outlined.ThumbUp
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -62,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.oriontube.app.R
 import com.oriontube.app.data.rating.VideoRatingDatabase
 import com.oriontube.app.data.feed.FeedDatabase
+import com.oriontube.app.data.saved.SavedRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import com.oriontube.app.data.VideoItem
@@ -85,9 +89,14 @@ fun PlayerDetails(
 ) {
     var titleExpanded by remember(item.id) { mutableStateOf(false) }
     var showDownload by remember(item.id) { mutableStateOf(false) }
+    var showPlaylist by remember(item.id) { mutableStateOf(false) }
     if (showDownload) DownloadDialog(item) { showDownload = false }
+    if (showPlaylist) PlaylistDialog(item, onDismiss = { showPlaylist = false })
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val savedRepository = remember(context.applicationContext) { SavedRepository(context) }
+    val savedFlow = remember(item.id) { savedRepository.isSaved(item.id) }
+    val isSaved by savedFlow.collectAsState(initial = false)
     val feedDao = remember(context.applicationContext) { FeedDatabase.get(context).feed() }
     val channelUrl = item.channelUrl.orEmpty()
     val subscriptionFlow = remember(channelUrl) { feedDao.isSubscribed(channelUrl) }
@@ -256,7 +265,44 @@ fun PlayerDetails(
                     else (context as? MainActivity)?.playAudioInBackground()
                 }
                 ActionPill(Icons.Outlined.Download, stringResource(R.string.player_download)) { showDownload = true }
-                ActionPill(Icons.Outlined.BookmarkBorder, stringResource(R.string.player_save))
+                ActionPill(
+                    if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    stringResource(if (isSaved) R.string.player_saved else R.string.player_save),
+                ) {
+                    scope.launch {
+                        try {
+                            savedRepository.toggle(item)
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            Toast.makeText(context, R.string.player_save_error, Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+                ActionPill(Icons.Outlined.PlaylistAdd, stringResource(R.string.playlists_add)) { showPlaylist = true }
+            }
+        }
+
+        if (controller.chapters.isNotEmpty()) {
+            item {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+                    Text(
+                        stringResource(R.string.player_chapters),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    )
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        controller.chapters.forEach { chapter ->
+                            AssistChip(
+                                onClick = { controller.seekToChapter(chapter) },
+                                label = { Text(chapter.title) },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -272,7 +318,7 @@ fun PlayerDetails(
 
         // Relacionados
         items(related, key = { it.id }) { video ->
-            VideoCard(item = video, onClick = { controller.open(video) })
+            VideoCard(item = video, onClick = { controller.open(video, related) })
         }
     }
 }

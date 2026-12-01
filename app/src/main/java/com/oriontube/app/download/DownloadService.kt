@@ -3,6 +3,7 @@ package com.oriontube.app.download
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
+import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
@@ -16,6 +17,8 @@ import android.os.IBinder
 import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.oriontube.app.MainActivity
+import com.oriontube.app.R
 import kotlinx.coroutines.*
 import okhttp3.Call
 import okhttp3.OkHttpClient
@@ -49,12 +52,66 @@ class DownloadService : Service() {
         val manager = getSystemService(NotificationManager::class.java)
         manager.createNotificationChannel(NotificationChannel(CHANNEL, "Descargas", NotificationManager.IMPORTANCE_LOW))
     }
-    private fun notification(text: String): Notification = NotificationCompat.Builder(this, CHANNEL)
-        .setSmallIcon(android.R.drawable.stat_sys_download).setContentTitle("Descargas de OrionTube")
-        .setContentText(text).setOngoing(true).setOnlyAlertOnce(true).build()
+    private fun openApp(): PendingIntent = PendingIntent.getActivity(
+        this,
+        0,
+        Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun actionPending(action: String, id: String): PendingIntent = PendingIntent.getService(
+        this,
+        (action + id).hashCode(),
+        Intent(this, DownloadService::class.java).putExtra(action, id),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+    )
+
+    private fun notification(
+        text: String,
+        task: DownloadTask? = null,
+        progress: Int = -1,
+        indeterminate: Boolean = false,
+    ): Notification {
+        val builder = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Descargas de OrionTube")
+            .setContentText(text)
+            .setContentIntent(openApp())
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+        if (task != null) {
+            builder.addAction(0, "Pausar", actionPending("pause", task.id))
+            builder.addAction(0, "Cancelar", actionPending("cancel", task.id))
+        }
+        if (progress >= 0) builder.setProgress(100, progress, indeterminate)
+        return builder.build()
+    }
+
+    private fun notifyCompleted(task: DownloadTask, target: File) {
+        val notification = NotificationCompat.Builder(this, CHANNEL)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("Descarga completada")
+            .setContentText(task.title)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(target.absolutePath))
+            .setContentIntent(openApp())
+            .setAutoCancel(true)
+            .build()
+        getSystemService(NotificationManager::class.java).notify(2102, notification)
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForeground(2101, notification("Preparando descargas"))
+        intent?.getStringExtra("pause")?.let { id ->
+            scope.launch {
+                if (dao.userState(id, "paused") > 0 && id == activeId) call?.cancel()
+                if (activeId == null) startForeground(2101, notification("Descargas en pausa"))
+            }
+        }
+        intent?.getStringExtra("cancel")?.let { id ->
+            scope.launch {
+                if (dao.userState(id, "cancelled") > 0 && id == activeId) call?.cancel()
+            }
+        }
         if (intent?.getStringExtra("interrupt") == activeId && activeId != null) call?.cancel()
         if (runner?.isActive != true) runner = scope.launch { processQueue() }
         return START_NOT_STICKY
@@ -71,7 +128,7 @@ class DownloadService : Service() {
             activeId = task.id
             try {
                 if (dao.claim(task.id) == 0) continue
-                getSystemService(NotificationManager::class.java).notify(2101, notification(task.title))
+                getSystemService(NotificationManager::class.java).notify(2101, notification(task.title, task))
                 withContext(Dispatchers.IO) { runTask(task) }
             } catch (_: TaskStopped) { /* el usuario pausó o canceló */ }
             catch (e: CancellationException) { throw e }
@@ -150,6 +207,7 @@ class DownloadService : Service() {
                 throw TaskStopped()
             }
             MediaScannerConnection.scanFile(this, arrayOf(target.absolutePath), null, null)
+            notifyCompleted(task, target)
             dir.deleteRecursively()
         } catch (e: Exception) { temp.delete(); throw e }
     }
@@ -230,13 +288,10 @@ class DownloadService : Service() {
     private suspend fun publishProgress(task: DownloadTask, audio: Boolean, done: Long, total: Long) {
         dao.progress(task.id, done, total)
         val progress = downloadPercent(done, total) ?: 0
+        val text = (if (audio) "Descargando audio" else "Descargando vídeo") +
+            if (total > 0) " · $progress%" else " · Calculando tamaño…"
         getSystemService(NotificationManager::class.java).notify(2101,
-            NotificationCompat.Builder(this, CHANNEL)
-                .setSmallIcon(android.R.drawable.stat_sys_download)
-                .setContentTitle(task.title).setContentText(
-                    (if (audio) "Descargando audio" else "Descargando vídeo") +
-                        if (total > 0) " · $progress%" else " · Calculando tamaño…")
-                .setProgress(100, progress, total <= 0).setOngoing(true).setOnlyAlertOnce(true).build())
+            notification(text, task, progress, total <= 0))
     }
 
     private suspend fun combine(video: File, audio: File, out: File, id: String, containerFormat: Int) {

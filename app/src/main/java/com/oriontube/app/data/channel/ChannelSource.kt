@@ -1,6 +1,7 @@
 package com.oriontube.app.data.channel
 
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.bestImageUrl
 import com.oriontube.app.data.feed.ChannelSubscription
 import com.oriontube.app.data.feed.FeedSource
 import com.oriontube.app.data.stream.NewPipeSource
@@ -21,7 +22,7 @@ object ChannelSource {
         }
         val info = metadata.await()
         val videos = FeedSource.channelVideos(ChannelSubscription(url, info.name, 0))
-        ChannelDetails(url, info.name, info.avatars.firstOrNull()?.url, info.banners.firstOrNull()?.url,
+        ChannelDetails(url, info.name, info.avatars.bestImageUrl(), info.banners.bestImageUrl(),
             info.subscriberCount, info.description.orEmpty(), videos)
     }
 }

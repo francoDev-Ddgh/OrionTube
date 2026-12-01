@@ -76,7 +76,8 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
                 if (!directory.isDirectory || !directory.canWrite()) throw IllegalStateException("No se puede escribir en esta carpeta")
                 val compatibleAudio = choices.firstOrNull { it.mode == "audio" && it.container == choice.container && it.audioId == selectedAudio }?.audioId
                 val task = DownloadTask(UUID.randomUUID().toString(), item.id, item.title, folder, choice.mode,
-                    choice.videoId, if (choice.mode == "video" && choice.audioId != null) (compatibleAudio ?: choice.audioId) else choice.audioId, choice.label)
+                    choice.videoId, if (choice.mode == "video" && choice.audioId != null) (compatibleAudio ?: choice.audioId) else choice.audioId,
+                    choice.label, item.thumbnailUrl)
                 DownloadDatabase.get(context).tasks().insert(task)
                 DownloadService.wake(context)
                 if (batteryPrompt) prefs.edit().putBoolean("battery_prompt_asked", true).apply()
@@ -147,7 +148,7 @@ fun DownloadDialog(item: VideoItem, dismiss: () -> Unit) {
 }
 
 @Composable
-private fun FolderPicker(initial: String, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
+internal fun FolderPicker(initial: String, onDismiss: () -> Unit, onChoose: (String) -> Unit) {
     var current by remember {
         val initialFile = File(initial)
         mutableStateOf(if (initialFile.isDirectory) initialFile else Environment.getExternalStorageDirectory())

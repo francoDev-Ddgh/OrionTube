@@ -10,6 +10,9 @@ object Routes {
     // Búsqueda comparte la barra inferior con las pestañas principales
     const val SEARCH = "search"
     const val CHANNEL = "channel/{channelUrl}"
+    const val PLAYLIST = "playlist/{playlistId}"
+
+    fun playlist(id: Long): String = "playlist/$id"
 
     // Subpantallas de Configuración
     const val SETTINGS_STREAMING = "settings/streaming"
@@ -17,6 +20,7 @@ object Routes {
     const val SETTINGS_CACHE = "settings/cache"
     const val SETTINGS_MODES = "settings/modes"
     const val SETTINGS_PERSONALIZATION = "settings/personalization"
+    const val SETTINGS_ACCOUNT = "settings/account"
     const val SETTINGS_REPORT = "settings/report"
 }
 

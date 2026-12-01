@@ -3,12 +3,51 @@
     <string name="app_name">OrionTube</string>
 
     <string name="tab_home">Inicio</string>
-    <string name="tab_library">Suscripciones</string>
+    <string name="tab_library">Biblioteca</string>
     <string name="tab_downloads">Descargas</string>
     <string name="tab_settings">Configuración</string>
 
-    <string name="library_title">Suscripciones e historial</string>
+    <string name="library_title">Biblioteca</string>
     <string name="settings_title">Configuración</string>
+    <string name="settings_account">Cuenta y cookies</string>
+    <string name="cancel">Cancelar</string>
+    <string name="delete">Eliminar</string>
+    <string name="retry">Reintentar</string>
+    <string name="home_refresh">Actualizar Inicio</string>
+    <string name="home_empty">No hay vídeos para mostrar. Busca, mira vídeos o suscríbete a canales para personalizar Inicio.</string>
+    <string name="search_no_results">Sin resultados</string>
+    <string name="search_load_more">Cargar más resultados</string>
+
+    <string name="library_continue">Continuar viendo</string>
+    <string name="library_saved">Ver más tarde</string>
+    <string name="library_saved_empty">Guarda vídeos desde el reproductor para verlos después.</string>
+    <string name="library_remove">Quitar</string>
+    <string name="library_subscriptions">Suscripciones locales</string>
+    <string name="library_subscriptions_empty">Aún no sigues ningún canal.</string>
+    <string name="library_unsubscribe">Dejar de seguir</string>
+    <string name="library_history">Historial</string>
+    <string name="library_history_empty">Aún no hay vídeos en el historial.</string>
+
+    <string name="playlists_title">Listas</string>
+    <string name="playlists_empty">Todavía no hay listas. Crea una para organizar vídeos.</string>
+    <string name="playlists_new">Nueva lista</string>
+    <string name="playlists_name">Nombre de la lista</string>
+    <string name="playlists_create">Crear</string>
+    <string name="playlists_create_and_add">Crear y añadir</string>
+    <string name="playlists_add">Añadir a lista</string>
+    <string name="playlists_added">Vídeo añadido a la lista.</string>
+    <string name="playlists_count">%1$d vídeos</string>
+    <string name="playlists_play_all">Reproducir todo</string>
+    <string name="playlists_empty_detail">Esta lista está vacía. Añade vídeos desde el reproductor.</string>
+    <string name="playlists_delete">Eliminar lista</string>
+    <string name="playlists_delete_confirm">¿Eliminar esta lista? Los vídeos no se borran del dispositivo.</string>
+
+    <string name="downloads_title">Descargas</string>
+    <string name="downloads_empty">Todavía no hay descargas.</string>
+    <string name="downloads_play">Reproducir</string>
+    <string name="downloads_pause">Pausar</string>
+    <string name="downloads_resume">Reanudar</string>
+    <string name="downloads_cancel">Cancelar</string>
 
     <string name="settings_streaming">Preferencias de streaming</string>
     <string name="settings_download">Preferencias de descarga</string>
@@ -49,6 +88,11 @@
     <string name="player_share_error">No se pudo compartir este vídeo.</string>
     <string name="player_download">Descargar</string>
     <string name="player_save">Guardar</string>
+    <string name="player_saved">Guardado</string>
+    <string name="player_save_error">No se pudo actualizar «Ver más tarde».</string>
+    <string name="player_chapters">Capítulos</string>
+    <string name="player_shuffle">Aleatorio</string>
+    <string name="player_repeat">Repetir</string>
     <string name="player_comments">Comentarios</string>
     <string name="player_more_text">…más</string>
 </resources>

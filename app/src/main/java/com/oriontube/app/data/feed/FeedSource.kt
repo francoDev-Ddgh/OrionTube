@@ -1,6 +1,7 @@
 package com.oriontube.app.data.feed
 
 import com.oriontube.app.data.VideoItem
+import com.oriontube.app.data.bestImageUrl
 import com.oriontube.app.data.canonicalVideoUrl
 import com.oriontube.app.data.stream.NewPipeSource
 import com.oriontube.app.data.stream.toVideoItem
@@ -18,7 +19,7 @@ object FeedSource {
         NewPipeSource.updateLocalization()
         val info = StreamInfo.getInfo(url)
         ViewedVideo(canonicalVideoUrl(info.url), info.name, info.uploaderUrl.orEmpty(), info.uploaderName.orEmpty(),
-            info.thumbnails.firstOrNull()?.url, info.duration.coerceAtLeast(0) * 1000, 0)
+            info.thumbnails.bestImageUrl(), info.duration.coerceAtLeast(0) * 1000, 0)
     }
 
     suspend fun channelVideos(channel: ChannelSubscription): List<VideoItem> = withContext(Dispatchers.IO) {
